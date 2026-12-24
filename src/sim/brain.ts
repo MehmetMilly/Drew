@@ -9,6 +9,7 @@ import type { Creature } from './creature';
 import { hashNoise } from './rng';
 import { guyCentre } from './littleguy';
 import { mainThreat, carryGoal, perchOf, handCanReach, canCarry, seated } from './level';
+import { planWalk } from './walk';
 import type { World } from './world';
 
 export function senseRange(cr: Creature) {
@@ -23,8 +24,9 @@ export function think(w: World, cr: Creature) {
   const head = w.headPos(cr);
 
   // ---- decisions
-  if (w.level && w.guy) planLevel(w, cr, c);
-  const tgt = w.level ? null : w.toyTarget;
+  if (w.walk) planWalk(w, cr, c);
+  else if (w.level && w.guy) planLevel(w, cr, c);
+  const tgt = w.level || w.walk ? null : w.toyTarget;
   if (tgt && (b.targetX !== tgt.x || b.reachY !== tgt.y || !b.hasReach)) {
     b.targetX = tgt.x;
     b.reachX = tgt.x;
@@ -48,6 +50,7 @@ export function think(w: World, cr: Creature) {
     } else b.mode = reachable ? 'reach' : 'idle';
     focusX = b.reachX;
     focusY = b.reachY;
+    if (w.walk && !b.hasReach) ({ x: focusX, y: focusY } = walkGaze(w, cr, head));
   } else {
     b.mode = 'idle';
     // idle look-around: a new glance every 1.2–3 s, sometimes at the player
@@ -87,11 +90,22 @@ export function think(w: World, cr: Creature) {
   f.surprise = Math.max(0, f.surprise - dt * 0.8);
   f.hurt = Math.max(0, f.hurt - dt * 1.5);
   f.happy = Math.max(0, f.happy - dt * 0.5);
+  f.fear = Math.max(0, f.fear - dt * 1.2);
   const ang = Math.abs((cr as Creature & { angle?: number }).angle ?? 0);
   f.upsideT = ang > 2.0 && cr.gait !== 'roll' ? f.upsideT + dt : 0;
   f.dizzy = f.upsideT > 1 ? 1 : Math.max(0, f.dizzy - dt);
   // facing: the eyes turn to the side the body is heading (and stay there after it stops)
   if (b.mode === 'walk' && w.t >= b.actAt - ACT.anticipation) f.side += (b.dir - f.side) * 0.18;
+}
+
+/** Walking along: mostly the road ahead, now and then a glance up at him, or out at the player. */
+function walkGaze(w: World, cr: Creature, head: { x: number; y: number }): { x: number; y: number } {
+  const g = w.guy;
+  const slot = Math.floor((w.t + (cr.seed % 97) / 30) / 1.4);
+  const r = hashNoise(cr.seed, slot, 5);
+  if (r > 0.45) return head;
+  if (r < -0.5 && g?.alive) return guyCentre(w, g);
+  return { x: head.x + 260, y: head.y + 30 + r * 80 };
 }
 
 /** Level brain (design §8): brace against pushers, intercept threats between them and

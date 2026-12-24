@@ -11,7 +11,7 @@ export function applyMod(w: World, made: Creature[], mod: Modifier): Creature[] 
   const keep: Creature[] = [];
   for (const cr of made) {
     let ok = true;
-    if (mod === 'no-heads') ok = cr.head.kind !== 'loop';
+    if (mod === 'no-heads') ok = cr.head.kind === 'point';
     else if (mod === 'worms') ok = cr.kind === 'worm';
     else if (mod === 'giants') ok = cr.kind === 'giant';
     else if (mod === 'tiny') ok = cr.kind === 'tiny';

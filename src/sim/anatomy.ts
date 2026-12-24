@@ -1,7 +1,7 @@
 // Anatomy read (design.md §5–6): head, tips → hands/feet, springs, lumps, stats,
 // kind and name. Runs at birth and after every graft or sever. Geometry only.
 import * as F from './fmath';
-import { ACT, KIND, LOCO, LOOK, SHAPE, STRENGTH, WORLD } from '../tuning';
+import { ACT, BODY, KIND, LOCO, LOOK, SHAPE, STRENGTH, WORLD } from '../tuning';
 import { CT, PF, STRUCTURAL } from './store';
 import type { Creature, Limb, Spring } from './creature';
 import { EPITHET, Kind, NAMES, PIECE_NAMES } from './names';
@@ -40,6 +40,8 @@ export function readAnatomy(w: World, cr: Creature) {
   cr.lumps = cr.lumps.filter((l) => P.owner[l.centre] === cr.id);
   cr.springs = cr.springs.filter((s) => !C.dead[s.c] && P.owner[s.a] === cr.id && P.owner[s.b] === cr.id);
 
+  for (const r of cr.rooms) if (r.ids.some((i) => P.owner[i] !== cr.id)) r.ids = r.ids.filter((i) => P.owner[i] === cr.id);
+
   // bounds (current pose, which is the drawn pose at birth)
   let minX = Infinity,
     minY = Infinity,
@@ -75,11 +77,24 @@ export function readAnatomy(w: World, cr: Creature) {
   rcy /= mass;
   const rH = rmaxY - rminY;
 
-  // head: largest loop
-  let headLoop = -1;
-  cr.loops.forEach((l, k) => {
-    if (headLoop < 0 || l.area > cr.loops[headLoop].area) headLoop = k;
+  // head: the closed area that looks like one (read.ts), while most of its outline is still
+  // here; else the largest loop, else a scribble mass, else a line's end
+  let headRoom = -1;
+  const whole = (r: Creature['rooms'][number]) => r.ids.length >= Math.max(3, 0.6 * r.full);
+  if (cr.headRoom >= 0 && cr.rooms[cr.headRoom] && whole(cr.rooms[cr.headRoom])) headRoom = cr.headRoom;
+  else cr.rooms.forEach((r, k) => {
+    if (whole(r) && (headRoom < 0 || r.area > cr.rooms[headRoom].area)) headRoom = k;
   });
+  let headLoop = -1;
+  if (headRoom < 0)
+    cr.loops.forEach((l, k) => {
+      if (headLoop < 0 || l.area > cr.loops[headLoop].area) headLoop = k;
+    });
+  let headLump = -1;
+  if (headRoom < 0 && headLoop < 0)
+    cr.lumps.forEach((l, k) => {
+      if (l.ink > LOOK.lumpHead * cr.ids.length * 10 && (headLump < 0 || l.ink > cr.lumps[headLump].ink)) headLump = k;
+    });
 
   // tips: degree-1 particles outside loops and lumps
   const tips: number[] = [];
@@ -91,11 +106,12 @@ export function readAnatomy(w: World, cr: Creature) {
   const isFootPos = (i: number) => P.ry[i] > rcy + 0.25 * rH && P.ry[i] > rmaxY - 0.35 * rH;
 
   let eyePoint = -1;
-  if (headLoop < 0) {
+  if (headRoom < 0 && headLoop < 0 && headLump < 0) {
     // highest line end gets the eyes, unless every end is a foot (a roof arch): then its apex
     let best = -1;
     for (const t of tips) if (best < 0 || P.ry[t] < P.ry[best] - 1e-6) best = t;
-    if (best >= 0 && !isFootPos(best)) {
+    // (an animal drawn as one open line has its head where the line peaks, not at a loose end)
+    if (best >= 0 && !isFootPos(best) && P.ry[best] <= rminY + Math.max(BODY.radius, 0.25 * rH)) {
       eyePoint = best;
     } else {
       let top = cr.ids[0];
@@ -247,7 +263,7 @@ export function readAnatomy(w: World, cr: Creature) {
   cr.limbs = limbs;
 
   // springs: which side is distal, axis, is it a leg
-  for (const s of cr.springs) finishSpring(w, cr, s, adj, headLoop >= 0 ? cr.loops[headLoop].ring[0] : eyePoint);
+  for (const s of cr.springs) finishSpring(w, cr, s, adj, headRoom >= 0 ? cr.rooms[headRoom].ids[0] : headLoop >= 0 ? cr.loops[headLoop].ring[0] : headLump >= 0 ? cr.lumps[headLump].centre : eyePoint);
   for (const l of limbs) if (l.spring >= 0) cr.springs[l.spring].leg = l.foot;
 
   // shape weights: core 1, falling toward tips (physics.md §5)
@@ -259,10 +275,18 @@ export function readAnatomy(w: World, cr: Creature) {
   }
 
   // head
-  if (headLoop >= 0) {
+  if (headRoom >= 0) {
+    const r = cr.rooms[headRoom];
+    cr.head = { kind: 'room', loop: headRoom, point: r.ids[0], r: r.fr, ids: r.ids };
+  } else if (headLoop >= 0) {
     const l = cr.loops[headLoop];
-    cr.head = { kind: 'loop', loop: headLoop, point: l.ring[0], r: Math.sqrt(l.area / Math.PI) };
-  } else cr.head = { kind: 'point', loop: -1, point: eyePoint, r: 12 }; // r resized from stats below
+    cr.head = { kind: 'loop', loop: headLoop, point: l.ring[0], r: Math.sqrt(l.area / Math.PI), ids: l.ring };
+  } else if (headLump >= 0) {
+    const l = cr.lumps[headLump];
+    let r = 0;
+    for (const i of l.ring) r += F.hypot(P.rx[i] - P.rx[l.centre], P.ry[i] - P.ry[l.centre]);
+    cr.head = { kind: 'lump', loop: headLump, point: l.centre, r: Math.max(12, r / l.ring.length), ids: [l.centre, ...l.ring] };
+  } else cr.head = { kind: 'point', loop: -1, point: eyePoint, r: 12, ids: [eyePoint] }; // r resized from stats below
 
   // stats from geometry only
   let ink = 0;
@@ -294,10 +318,10 @@ export function readAnatomy(w: World, cr: Creature) {
   else if (cr.springs.length) kind = 'springy';
   else if (cr.lumps.length) kind = 'heavy';
   else if (loops >= 2) kind = 'floaty';
-  else if (!loops && tipCount <= 1) kind = 'worm';
+  else if (!loops && headRoom < 0 && tipCount <= 1) kind = 'worm';
   else if (feetN >= 3) kind = 'many-legged';
   else if (hands.some((l) => l.len > H)) kind = 'long-armed';
-  else if (!loops) kind = 'headless';
+  else if (!loops && headRoom < 0 && headLump < 0) kind = 'headless';
   else kind = 'biped';
   cr.kind = kind;
 
@@ -318,15 +342,13 @@ export function readAnatomy(w: World, cr: Creature) {
     }
     rcx /= m || 1;
     let hx = 0;
-    if (cr.head.kind === 'loop' && cr.loops[cr.head.loop]) {
-      const ring = cr.loops[cr.head.loop].ring;
-      for (const i of ring) hx += P.rx[i];
-      hx /= ring.length;
-    } else hx = P.rx[cr.head.point];
+    for (const i of cr.head.ids) hx += P.rx[i];
+    hx /= cr.head.ids.length;
+    // the face says which way it looks better than the outline it sits in
+    const room = cr.head.kind === 'room' ? cr.rooms[cr.head.loop] : null;
+    if (cr.drawn?.eyes.length) hx = cr.drawn.eyes.reduce((s, e) => s + e.x, 0) / cr.drawn.eyes.length;
+    else if (room) hx = room.fx;
     const off = hx - rcx;
-    // every lopsided body turns to face where it goes. A symmetric body would only squash for
-    // nothing, and a scribble mass is too stiff to mirror (it tangles and later tears), so
-    // those face with their eyes alone
     cr.front = Math.abs(off) > LOCO.frontMin * size && !cr.lumps.length ? Math.sign(off) : 0;
   }
   if (!cr.firstName) {

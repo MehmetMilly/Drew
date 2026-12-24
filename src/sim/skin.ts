@@ -27,6 +27,8 @@ export interface SkinPart {
   t: Float32Array;
   off: Float32Array;
   lump: SkinLump | null;
+  /** crayon it was drawn with (render only) */
+  color: number;
 }
 
 export function makeSkin(kind: MarkKind, stroke: number, n: number, closed: boolean): SkinPart {
@@ -45,5 +47,6 @@ export function makeSkin(kind: MarkKind, stroke: number, n: number, closed: bool
     t: new Float32Array(n),
     off: new Float32Array(n),
     lump: null,
+    color: 0,
   };
 }

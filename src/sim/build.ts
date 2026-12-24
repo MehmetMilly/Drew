@@ -6,7 +6,8 @@ import { classifyStroke, Part } from './classify';
 import { Pt, convexHull, dist, pathLength, resample, centroidOf, clamp, pointInPoly } from './geom';
 import { CT, PF, STRUCTURAL } from './store';
 import { makeSkin, SkinPart } from './skin';
-import type { Loop, Lump } from './creature';
+import type { Anchor, DrawnFace, Loop, Lump, MarkPart, RoomPart } from './creature';
+import type { Group } from './read';
 import type { World } from './world';
 
 export interface PenPt extends Pt {
@@ -29,6 +30,8 @@ export interface Built {
   lumps: Lump[];
   springs: RawSpring[];
   ink: number;
+  /** one per creature read from the drawing: what rides on it */
+  parts: { ids: number[]; rooms: RoomPart[]; headRoom: number; marks: MarkPart[]; drawn: DrawnFace | null }[];
 }
 
 /** Ink of a set of strokes (for budgets). */
@@ -50,11 +53,13 @@ function penWidth(pts: PenPt[], i: number): number {
   return w;
 }
 
-export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[]): Built {
+export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[], groups: readonly Group[], color = 0): Built {
   const P = w.P,
     C = w.C;
-  const out: Built = { particles: [], cons: [], skins: [], loops: [], lumps: [], springs: [], ink: 0 };
-  const classified = strokes.map((s) => classifyStroke(s));
+  const out: Built = { particles: [], cons: [], skins: [], loops: [], lumps: [], springs: [], ink: 0, parts: [] };
+  // marks inside a body have no physics of their own
+  const isMark = new Set(groups.flatMap((g) => g.marks.map((m) => m.stroke)));
+  const classified = strokes.map((s, k) => (isMark.has(k) ? { parts: [], ink: 0 } : classifyStroke(s)));
   const totalInk = classified.reduce((s, c) => s + c.ink, 0);
   out.ink = totalInk;
   if (totalInk < BODY.minCreatureInk) return out;
@@ -96,6 +101,7 @@ export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[]): B
         sk.time[k] = tt !== undefined ? (lastT = tt - t0) : lastT;
         sk.width[k] = pts[k].t !== undefined ? penWidth(pts, k) : 0.5;
       }
+      sk.color = color;
       const skinId = w.skins.length;
       w.skins.push(sk);
       out.skins.push(skinId);
@@ -246,7 +252,163 @@ export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[]): B
   });
 
   weld(w, strokeIds, strokeEnds, out);
+  for (const g of groups) {
+    const ids = g.body.flatMap((k) => strokeIds[k]);
+    if (!ids.length) continue;
+    tendons(w, ids, out);
+    attachParts(w, g, ids, strokes, out, color);
+  }
   return out;
+}
+
+/** Parts of one drawing that don't quite touch (a sun's rays, a floating hat) are tied to it. */
+function tendons(w: World, ids: number[], out: Built) {
+  const P = w.P;
+  const comps = components(w, ids, out.cons);
+  if (comps.length < 2) return;
+  comps.sort((a, b) => b.length - a.length || a[0] - b[0]);
+  const main = comps[0].slice();
+  const rest = comps.slice(1);
+  while (rest.length) {
+    // the nearest loose part first, so chains of loose parts hang on each other
+    let bk = 0,
+      bi = -1,
+      bj = -1,
+      bd = Infinity;
+    rest.forEach((c, k) => {
+      for (const i of c)
+        for (const j of main) {
+          const d = (P.x[i] - P.x[j]) * (P.x[i] - P.x[j]) + (P.y[i] - P.y[j]) * (P.y[i] - P.y[j]);
+          if (d < bd) (bd = d), (bi = i), (bj = j), (bk = k);
+        }
+    });
+    const part = rest.splice(bk, 1)[0];
+    const tie = (i: number, j: number) => out.cons.push(w.C.add(i, j, Math.max(1, F.hypot(P.x[j] - P.x[i], P.y[j] - P.y[i])), 1, CT.WELD));
+    tie(bi, bj);
+    // a second tie stops it swinging about the first
+    let ci = -1,
+      cd = Infinity;
+    for (const i of part) {
+      if (i === bi) continue;
+      const d = (P.x[i] - P.x[bj]) * (P.x[i] - P.x[bj]) + (P.y[i] - P.y[bj]) * (P.y[i] - P.y[bj]);
+      if (d < cd) (cd = d), (ci = i);
+    }
+    if (ci >= 0) tie(ci, bj);
+    main.push(...part);
+  }
+}
+
+export function anchorTo(w: World, ids: number[]): Anchor {
+  return { ids, ax: ids.map((i) => w.P.x[i]), ay: ids.map((i) => w.P.y[i]) };
+}
+
+/** Bind a drawing's closed areas, inner marks and face to its particles. */
+function attachParts(w: World, g: Group, ids: number[], strokes: readonly (readonly PenPt[])[], out: Built, color: number) {
+  const P = w.P,
+    C = w.C;
+  const set = new Set(ids);
+  const links = out.cons.filter((c) => (C.type[c] === CT.LINK || C.type[c] === CT.SPRING || C.type[c] === CT.LUMP) && set.has(C.a[c]));
+  const rooms: RoomPart[] = [];
+  const roomMap: number[] = []; // read room → built room
+  for (const r of g.rooms) {
+    if (!links.length) {
+      roomMap.push(-1);
+      continue;
+    }
+    const n = r.poly.length;
+    const room: RoomPart = {
+      ids: [],
+      n,
+      pa: new Int32Array(n),
+      pb: new Int32Array(n),
+      t: new Float32Array(n),
+      off: new Float32Array(n),
+      dx: new Float32Array(n),
+      dy: new Float32Array(n),
+      area: r.area,
+      fx: r.fx,
+      fy: r.fy,
+      fr: r.fr,
+      anchor: { ids: [], ax: [], ay: [] },
+      full: 0,
+      color,
+      bornAt: w.t,
+    };
+    const ring = new Set<number>();
+    r.poly.forEach((v, k) => {
+      let bc = links[0],
+        bd = Infinity,
+        bt = 0;
+      for (const c of links) {
+        const a = C.a[c],
+          b = C.b[c];
+        const ax = P.x[a],
+          ay = P.y[a],
+          dx = P.x[b] - ax,
+          dy = P.y[b] - ay;
+        const L2 = dx * dx + dy * dy || 1;
+        const t = clamp(((v.x - ax) * dx + (v.y - ay) * dy) / L2, 0, 1);
+        const qx = ax + dx * t - v.x,
+          qy = ay + dy * t - v.y;
+        const d = qx * qx + qy * qy;
+        if (d < bd) (bd = d), (bc = c), (bt = t);
+      }
+      const a = C.a[bc],
+        b = C.b[bc];
+      const dx = P.x[b] - P.x[a],
+        dy = P.y[b] - P.y[a];
+      const L = F.hypot(dx, dy) || 1;
+      room.pa[k] = a;
+      room.pb[k] = b;
+      room.t[k] = ((v.x - P.x[a]) * dx + (v.y - P.y[a]) * dy) / (L * L);
+      room.off[k] = (dx * (v.y - P.y[a]) - dy * (v.x - P.x[a])) / L;
+      room.dx[k] = v.x;
+      room.dy[k] = v.y;
+      ring.add(bt < 0.5 ? a : b);
+    });
+    room.ids = [...ring].sort((a, b) => a - b);
+    room.full = room.ids.length;
+    room.anchor = anchorTo(w, room.ids);
+    roomMap.push(rooms.length);
+    rooms.push(room);
+  }
+  const anchors = rooms.map((r) => r.anchor);
+  let whole: Anchor | null = null;
+  const anchorOf = (room: number) => (room >= 0 && roomMap[room] >= 0 ? anchors[roomMap[room]] : (whole ??= anchorTo(w, ids)));
+  const eyeStrokes = new Set(g.face.eyes.flatMap((e) => e.strokes)),
+    mouthStrokes = new Set(g.face.mouth?.strokes ?? []);
+  const marks: MarkPart[] = g.marks.map((m) => {
+    const pts = strokes[m.stroke];
+    const n = pts.length;
+    const k: MarkPart = {
+      x: new Float32Array(n),
+      y: new Float32Array(n),
+      width: new Float32Array(n),
+      time: new Float32Array(n),
+      anchor: anchorOf(m.room),
+      role: eyeStrokes.has(m.stroke) ? 'eye' : mouthStrokes.has(m.stroke) ? 'mouth' : 'deco',
+      color,
+      serial: w.strokeSerial++,
+    };
+    const t0 = pts[0]?.t ?? 0;
+    for (let q = 0; q < n; q++) {
+      k.x[q] = pts[q].x;
+      k.y[q] = pts[q].y;
+      k.width[q] = penWidth(pts as PenPt[], q);
+      k.time[q] = (pts[q].t ?? t0) - t0;
+    }
+    return k;
+  });
+  const headRoom = g.face.room >= 0 ? roomMap[g.face.room] : -1;
+  const drawn: DrawnFace | null =
+    g.face.eyes.length || g.face.mouth
+      ? {
+          anchor: anchorOf(g.face.room),
+          eyes: g.face.eyes.map(({ x, y, rx, ry, kind }) => ({ x, y, rx, ry, kind })),
+          mouth: g.face.mouth ? { x: g.face.mouth.x, y: g.face.mouth.y, w: g.face.mouth.w, h: g.face.mouth.h, open: g.face.mouth.open, curve: g.face.mouth.curve } : null,
+        }
+      : null;
+  out.parts.push({ ids, rooms, headRoom, marks, drawn });
 }
 
 function bindChain(sk: SkinPart, pts: Pt[], pid: number[], segC: number[], closed: boolean, P: World['P']) {

@@ -13,6 +13,15 @@ import { spawn, run, walkSpeed, reachHeight, jumpHeight } from './measure';
 import { detScenario } from './detscenario';
 
 const quick = process.argv.includes('--quick');
+// The checks split into independent parts so several processes can share the work. With no
+// --part this process runs them all side by side and prints one table.
+const partArg = process.argv.find((a) => a.startsWith('--part='))?.slice(7);
+const only0 = process.argv.some((a) => a.startsWith('--only='));
+if (!partArg && !only0) {
+  const { runParts } = await import('./verifyparts');
+  await runParts();
+}
+const want = (name: string) => !partArg || partArg === name;
 const skipBrowser = process.argv.includes('--no-browser');
 type Row = { check: string; result: string; pass: boolean };
 const rows: Row[] = [];
@@ -22,7 +31,7 @@ const add = (check: string, result: string, pass: boolean) => {
 };
 
 // ---- static: no Math.random / clock in src/sim
-{
+if (want('base')) {
   const bad: string[] = [];
   for (const f of readdirSync('src/sim')) {
     const s = readFileSync(`src/sim/${f}`, 'utf8');
@@ -32,7 +41,7 @@ const add = (check: string, result: string, pass: boolean) => {
 }
 
 // ---- classifier
-{
+if (want('base')) {
   const s = scoreFixtures(generateFixtures(1234, 30));
   add('classifier: synthetic fixtures', `${(s.rate * 100).toFixed(1)}% (${s.ok}/${s.n})`, s.rate >= 0.95);
   const dir = 'tests/fixtures/human';
@@ -57,7 +66,7 @@ const add = (check: string, result: string, pass: boolean) => {
 }
 
 // ---- real strangers' strokes: Quick, Draw! regression corpus (CC BY 4.0)
-{
+if (want('base')) {
   const { scoreQuickDraw, FLOOR } = await import('./quickdraw');
   const per = scoreQuickDraw();
   if (per) {
@@ -70,15 +79,15 @@ const add = (check: string, result: string, pass: boolean) => {
 }
 
 // ---- determinism (Node ×3)
-const nodeHash = detScenario();
-{
+const nodeHash = want('base') || want('browser') ? detScenario() : 0;
+if (want('base')) {
   const h2 = detScenario(),
     h3 = detScenario();
   add('determinism: Node ×3', `${nodeHash.toString(16)} ${h2 === nodeHash && h3 === nodeHash ? 'same' : 'DIFFERENT'}`, h2 === nodeHash && h3 === nodeHash);
 }
 
 // ---- no-noise tearing: 100 random creatures acting for 10 s
-{
+if (want('motion')) {
   let tears = 0,
     bad = 0;
   const N = quick ? 30 : 100;
@@ -98,7 +107,7 @@ const nodeHash = detScenario();
 }
 
 // ---- monkey: 300 random scribble sets
-{
+if (want('motion')) {
   const N = quick ? 60 : 300;
   let nan = 0,
     crash = 0,
@@ -134,7 +143,7 @@ const nodeHash = detScenario();
 }
 
 // ---- anatomy read of the canonical bodies (catches snapping/weld regressions)
-{
+if (want('base')) {
   const want: Record<string, string> = {
     stick400: '1:biped:walk:f2h2',
     stick700: '1:biped:walk:f2h2',
@@ -160,7 +169,7 @@ const nodeHash = detScenario();
 }
 
 // ---- grafting: a line drawn onto a living box grows it an arm (one creature, announced)
-{
+if (want('base')) {
   const w = new World({ seed: 1 });
   const [c] = spawn(w, CANON.box(300));
   run(w, 1.5);
@@ -174,7 +183,7 @@ const nodeHash = detScenario();
 }
 
 // ---- distinct bodies
-{
+if (want('base')) {
   const names = ['stick700', 'spider', 'worm', 'box', 'giant', 'hopper'];
   const m = names.map((n) => ({ n, walk: walkSpeed(n), reach: reachHeight(n), jump: jumpHeight(n) }));
   for (const x of m) console.log(`      ${x.n.padEnd(9)} walk ${x.walk.toFixed(0).padStart(4)} px/s  reach ${x.reach.toFixed(0).padStart(4)} px  jump ${x.jump.toFixed(0).padStart(4)} px`);
@@ -190,7 +199,7 @@ const nodeHash = detScenario();
 }
 
 // ---- Sumo ladder (levels.md §6): every opponent beaten by two or more hero kinds
-if (!process.argv.some((a) => a.startsWith('--only='))) {
+if (want('modes') && !process.argv.some((a) => a.startsWith('--only='))) {
   const { checkOpponent, OPPONENTS } = await import('./sumocheck');
   OPPONENTS.forEach((o, k) => {
     const r = checkOpponent(k);
@@ -199,7 +208,7 @@ if (!process.argv.some((a) => a.startsWith('--only='))) {
 }
 
 // ---- Daily Doodle: every allowed arena × modifier pair has a drawing that obeys it and wins
-if (!process.argv.some((a) => a.startsWith('--only='))) {
+if (want('modes') && !process.argv.some((a) => a.startsWith('--only='))) {
   const { checkPair } = await import('./dailycheck');
   const { ARENAS, MODIFIERS } = await import('../src/levels/daily');
   ARENAS.forEach((a, i) => {
@@ -210,7 +219,7 @@ if (!process.argv.some((a) => a.startsWith('--only='))) {
 }
 
 // ---- levels (levels.md §3): refs win, robust under jitter, lazy baselines fail, pacing
-{
+if (!partArg || partArg.startsWith('levels')) {
   const { ALL_LEVELS } = await import('../src/levels');
   const { CHAPTER4 } = await import('../src/levels/ch4');
   const { CHAPTER5 } = await import('../src/levels/ch5');
@@ -218,7 +227,9 @@ if (!process.argv.some((a) => a.startsWith('--only='))) {
   // --only=4- validates just those level ids (chapters not yet in the index included)
   const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
   const pool = [...ALL_LEVELS, ...[...CHAPTER4, ...CHAPTER5].filter((l) => !ALL_LEVELS.some((a) => a.id === l.id))];
-  for (const def of only ? pool.filter((l) => l.id.startsWith(only)) : ALL_LEVELS) {
+  // levels0 … levels2: every third level each
+  const third = partArg ? +partArg.slice(6) : -1;
+  for (const def of only ? pool.filter((l) => l.id.startsWith(only)) : ALL_LEVELS.filter((_, k) => third < 0 || k % 3 === third)) {
     const r = validate(def, quick ? 5 : 20);
     const b = baseText(r);
     add(`level ${def.id} ${def.title}`, `refs ${r.refs}, robust ${Math.round(r.robust * 100)}%, baselines ${b}${r.notes.length ? ' — ' + r.notes.join('; ') : ''}`, r.pass);
@@ -226,7 +237,7 @@ if (!process.argv.some((a) => a.startsWith('--only='))) {
 }
 
 // ---- performance: 900 particles
-{
+if (want('browser')) {
   const w = new World({ seed: 3 });
   const xs = [100, 250, 400, 550, 640, 180, 470];
   let i = 0;
@@ -244,18 +255,20 @@ if (!process.argv.some((a) => a.startsWith('--only='))) {
 }
 
 // ---- determinism: browser vs Node
-if (!skipBrowser) {
+if (!skipBrowser && want('browser')) {
   const { browserHash } = await import('./browserhash');
   const bh = await browserHash();
   add('determinism: browser vs Node', `${bh.toString(16)} vs ${nodeHash.toString(16)}`, bh === nodeHash);
 }
 
-if (!skipBrowser) {
+if (!skipBrowser && want('browser')) {
   const { browserPerf } = await import('./perfbrowser');
   const p = await browserPerf(4);
   add(`browser fps @ ${p.particles} particles, 4× CPU throttle`, `${p.fps.toFixed(1)} fps, p95 ${p.p95.toFixed(1)} ms`, p.fps >= 57 && p.p95 <= 17.5);
 }
 
+if (partArg) console.log('@@' + JSON.stringify(rows));
+if (partArg) process.exit(0);
 console.log('\n| check | result | pass |\n|---|---|---|');
 for (const r of rows) console.log(`| ${r.check} | ${r.result} | ${r.pass ? 'PASS' : 'FAIL'} |`);
 const ok = rows.every((r) => r.pass);

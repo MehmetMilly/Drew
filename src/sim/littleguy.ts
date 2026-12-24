@@ -2,7 +2,7 @@
 // stands (a gentle upright servo while a foot touches ground), cowers, flails
 // when grabbed or flung, and dies in a comic poof. Pure and deterministic.
 import * as F from './fmath';
-import { BODY, GUY, WORLD } from '../tuning';
+import { BODY, GUY, WALK, WORLD } from '../tuning';
 import { CT, PF } from './store';
 import type { World } from './world';
 
@@ -152,7 +152,7 @@ export function actuateGuy(w: World, g: Guy, h: number) {
   if (g.walkTo !== null) {
     const dir = Math.sign(g.walkTo - P.x[g.hip]);
     g.facing = dir || g.facing;
-    for (const i of g.ids) servoV(w, i, dir * GUY.walkSpeed, null, GUY.walkGain, h);
+    for (const i of g.ids) servoV(w, i, dir * (w.walk ? WALK.guySpeed : GUY.walkSpeed), null, GUY.walkGain, h);
   }
   const hx = P.x[g.hip],
     hy = P.y[g.hip];

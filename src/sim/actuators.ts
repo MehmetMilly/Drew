@@ -2,11 +2,12 @@
 // particle's implied velocity toward a desired one with a gain below 1. Targets
 // are clamped to what the body can physically reach.
 import * as F from './fmath';
-import { ACT, GUY, LEVEL, LOCO, WORLD } from '../tuning';
+import { ACT, GUY, LEVEL, LOCO, WALK, WORLD } from '../tuning';
 import { PF } from './store';
 import type { Creature, Limb, Spring } from './creature';
 import type { Body, World } from './world';
 import { senseRange } from './brain';
+import { bounce, walkMotion, walkSpeed } from './walk';
 
 /** Momentum (m·Δv) added by servos since the last reaction, so limbs act as internal forces. */
 const imp = { x: 0, y: 0 };
@@ -55,6 +56,8 @@ export function actuate(w: World, cr: Creature, h: number) {
   const acting = w.t >= b.actAt;
   let grounded = 0;
   for (const i of cr.ids) if (P.flags[i] & PF.GROUND) grounded++;
+  // the Long Walk: bridges hold still, leaps carry through the air, legless bodies bounce
+  if (w.walk && walkMotion(w, cr, h, grounded)) return;
 
   // ---------------- locomotion
   const feet = cr.limbs.filter((l) => l.foot);
@@ -63,12 +66,12 @@ export function actuate(w: World, cr: Creature, h: number) {
   let want = 0;
   if (walking && c) {
     const dx = b.targetX! - c.x;
-    want = Math.sign(dx) * Math.min(cr.stats.speed, Math.abs(dx) * 3);
+    want = Math.sign(dx) * Math.min(w.walk ? walkSpeed(cr) * cr.push : cr.stats.speed, Math.abs(dx) * 3);
   }
   // ---------------- facing: a body with a front turns around to face where it goes
   // (footless bodies don't: mirroring a body lying flat swaps its ends through the floor and
   // flings it; the inching wave already runs whichever way it goes)
-  if (cr.front !== 0 && feet.length && want !== 0 && Math.sign(want) !== cr.front * cr.flipTo) cr.flipTo = -cr.flipTo;
+  if (cr.front !== 0 && (feet.length || (w.walk && !grounded && cr.gait === 'roll')) && want !== 0 && Math.sign(want) !== cr.front * cr.flipTo) cr.flipTo = -cr.flipTo;
   if (cr.flip !== cr.flipTo) {
     const step = (2 * h) / LOCO.turnTime;
     cr.flip = cr.flipTo > cr.flip ? Math.min(cr.flipTo, cr.flip + step) : Math.max(cr.flipTo, cr.flip - step);
@@ -78,7 +81,7 @@ export function actuate(w: World, cr: Creature, h: number) {
     cr.turnedAt = w.t;
   }
   b.wantVx = want;
-  cr.rolling = cr.gait === 'roll' && want !== 0; // stays on through the bounces of a tumble
+  cr.rolling = cr.gait === 'roll' && want !== 0 && !w.walk; // stays on through the bounces of a tumble
   const stance = new Set<number>();
   if (feet.length && cr.gait !== 'hop') {
     if (Math.abs(want) > 5) b.gaitPhase += h * cr.stats.cadence * Math.min(1, Math.abs(want) / cr.stats.speed + 0.3);
@@ -102,17 +105,20 @@ export function actuate(w: World, cr: Creature, h: number) {
   if (grounded && want !== 0) {
     const sm = Math.min(1.5, Math.max(0.3, (cr.stats.strength / cr.stats.mass) * 40));
     const gain = LOCO.gain * sm;
-    if (cr.gait === 'roll') roll(w, cr, h, want * LOCO.rollSpeed);
+    if (w.walk && !feet.length && (cr.gait === 'roll' || cr.rooms.length || cr.loops.length || cr.lumps.length)) bounce(w, cr, want);
+    else if (cr.gait === 'roll') roll(w, cr, h, want * LOCO.rollSpeed);
     else if (cr.gait === 'hop') hop(cr, want);
     else if (feet.length) {
       for (const i of cr.ids) if (!stance.has(i)) servoX(w, i, want, gain, h);
     } else wriggle(w, cr, h, want, gain);
   }
+  // the walk: stopping means stopping, at an edge or under something about to fall
+  else if (w.walk && grounded && acting && !b.hasReach) for (const i of cr.ids) servoX(w, i, 0, WALK.brake, h);
   // hops carry the body forward through the air
   if (cr.gait === 'hop' && want !== 0) for (const s of cr.springs) if (s.leg && s.state === 'extend') for (const i of cr.ids) servoX(w, i, want * LOCO.hopForward, 0.12, h);
   // anticipation: lean into the move just before it starts
   if (!acting && b.mode === 'walk' && w.t > b.actAt - ACT.anticipation) {
-    const hp = cr.head.kind === 'loop' && cr.loops[cr.head.loop] ? cr.loops[cr.head.loop].ring : [cr.head.point];
+    const hp = cr.head.ids;
     for (const i of hp) servo(w, i, b.dir * 60, (w.P.y[i] - w.P.py[i]) / h, 0.2, h);
     react(w, cr, new Set(hp), h);
   }
@@ -255,7 +261,7 @@ function reachTo(w: World, cr: Creature, l: Limb, tx: number, ty: number, h: num
   const rtx = (P.rx[l.tip] - P.rx[root]) * fl,
     rty = P.ry[l.tip] - P.ry[root];
   const raw = (cr as Creature & { angle?: number }).angle ?? 0;
-  const bodyAng = cr.rolling ? raw : raw * (1 - cr.stats.balance);
+  const bodyAng = cr.rolling ? raw : raw * (1 - w.balanceOf(cr));
   let turn = F.atan2(gy, gx) - bodyAng - F.atan2(rty, rtx);
   while (turn > Math.PI) turn -= 2 * Math.PI;
   while (turn < -Math.PI) turn += 2 * Math.PI;
@@ -290,7 +296,7 @@ function holdAndThrow(w: World, cr: Creature, l: Limb, h: number) {
   const goal = w.level?.def.goal;
   if (body.kind === 'cargo' && goal?.type === 'score') return void shoot(w, cr, l, body, goal.hoop, t, h);
   const g = w.guy;
-  const gx = g && g.alive ? P.x[g.hip] : w.W / 2;
+  const gx = g && g.alive ? P.x[g.hip] : w.walk ? P.x[l.root] - 1 : w.W / 2;
   const away = Math.sign(P.x[l.root] - gx) || cr.brain.dir || 1;
   if (t < ACT.holdTime) {
     // hold it up over the shoulder (wind-up)
@@ -401,7 +407,7 @@ function startSwing(w: World, cr: Creature, l: Limb, dir: number) {
   const reach = Math.min(cr.stats.stride, l.len * 0.9);
   const restDx = (P.rx[l.tip] - P.rx[l.root]) * cr.flip;
   let tx = hipX + restDx * 0.5 + dir * reach * 0.6;
-  tx = Math.max(6, Math.min(w.W - 6, tx));
+  tx = Math.max(w.x0 + 6, Math.min(w.x1 - 6, tx));
   l.toX = tx;
   l.toY = w.groundY(tx, P.y[l.root]) - 5;
   if (!isFinite(l.toY) || l.toY > P.y[l.root] + l.len * 1.3) l.toY = P.y[l.tip];

@@ -2,11 +2,12 @@
 // shape matching every 3rd iteration. Pure and deterministic.
 import { applyMod } from './daily';
 import * as F from './fmath';
-import { BODY, CREATURE_COLLIDE, DAILY, GUY, LOCO, SHAPE, SUMO, WORLD } from '../tuning';
+import { BODY, CREATURE_COLLIDE, DAILY, GUY, LOCO, SHAPE, SUMO, TEMPER, WALK, WORLD } from '../tuning';
 import { Particles, Constraints, PF, CT, STRUCTURAL } from './store';
-import { buildBodies, components, PenPt } from './build';
+import { buildBodies, components, PenPt, type Built } from './build';
+import { facesLeft, readDrawing } from './read';
 import { readAnatomy, makeSprings, seedOf } from './anatomy';
-import { Creature, newBrain, newFace, Loop, Lump, Spring } from './creature';
+import { Anchor, Creature, newBrain, newFace, Loop, Lump, RoomPart, Spring } from './creature';
 import type { SkinPart } from './skin';
 import { mulberry32, Rng, hashFloat } from './rng';
 import { Pt } from './geom';
@@ -15,6 +16,8 @@ import { actuate } from './actuators';
 import { preHazards, postHazards, asleep, attacking } from './hazards';
 import { actuateGuy, GUY_OWNER, type Guy } from './littleguy';
 import { levelStep, spikeCut, type LevelRun } from './level';
+import { Land } from './land';
+import { bridgeOver, spansHurdle, walkStep, type WalkRun } from './walk';
 import { damageMotion, damageStep } from './damage';
 import { windForces, waterForces, swingPlanks, collidePlanks, stepProps, stepWater, floatRafts, collideRafts, tentacles, type PropState } from './props';
 
@@ -67,9 +70,56 @@ export interface WorldOpts {
   seed?: number;
   terrain?: Pt[][];
   floor?: boolean;
+  /** px the contact grid spans (the walk is wider than the page) */
+  wide?: number;
 }
 
 const NO_HIT = -1;
+
+/** How it was drawn is who it is: hurried strokes make a nervous creature, slow ones a proud one. */
+function temperOf(cr: Creature, strokes: readonly (readonly PenPt[])[]): Creature['temper'] {
+  let len = 0,
+    time = 0;
+  for (const s of strokes) {
+    for (let k = 1; k < s.length; k++) len += F.hypot(s[k].x - s[k - 1].x, s[k].y - s[k - 1].y);
+    time += (s[s.length - 1]?.t ?? 0) - (s[0]?.t ?? 0);
+  }
+  if (cr.lumps.length && cr.lumps.reduce((s, l) => s + l.ink, 0) > 0.4 * cr.stats.ink) return 'grumpy';
+  if (cr.stats.size > TEMPER.huge) return 'sleepy';
+  if (time <= 0) return 'sweet';
+  const v = len / time;
+  return v > TEMPER.hurried ? 'jumpy' : v < TEMPER.careful ? 'proud' : 'sweet';
+}
+
+/** The part of a closed area whose outline is in `set`, or null when too little is left to hold colour. */
+function cutRoom(r: RoomPart, set: Set<number>): RoomPart | null {
+  let n = 0;
+  for (let k = 0; k < r.n; k++) if (set.has(r.pa[k]) && set.has(r.pb[k])) n++;
+  if (n === r.n) return r;
+  if (n < Math.max(4, 0.3 * r.n)) return null;
+  const q: RoomPart = { ...r, anchor: { ids: r.anchor.ids.slice(), ax: r.anchor.ax.slice(), ay: r.anchor.ay.slice() }, n, pa: new Int32Array(n), pb: new Int32Array(n), t: new Float32Array(n), off: new Float32Array(n), dx: new Float32Array(n), dy: new Float32Array(n), ids: r.ids.filter((i) => set.has(i)) };
+  for (let k = 0, j = 0; k < r.n; k++) {
+    if (!set.has(r.pa[k]) || !set.has(r.pb[k])) continue;
+    q.pa[j] = r.pa[k];
+    q.pb[j] = r.pb[k];
+    q.t[j] = r.t[k];
+    q.off[j] = r.off[k];
+    q.dx[j] = r.dx[k];
+    q.dy[j] = r.dy[k];
+    j++;
+  }
+  q.area = (r.area * n) / r.n;
+  return q;
+}
+
+/** Drop the anchor points a cut took away. */
+function keepAnchor(a: Anchor, set: Set<number>) {
+  if (a.ids.every((i) => set.has(i))) return;
+  const keep = a.ids.map((i) => set.has(i));
+  a.ax = a.ax.filter((_, k) => keep[k]);
+  a.ay = a.ay.filter((_, k) => keep[k]);
+  a.ids = a.ids.filter((_, k) => keep[k]);
+}
 
 export class World {
   readonly W = WORLD.W;
@@ -95,6 +145,14 @@ export class World {
   toyTarget: { x: number; y: number } | null = null;
   guy: Guy | null = null;
   level: LevelRun | null = null;
+  /** the Long Walk: endless ground (land.ts) and the run itself (walk.ts) */
+  land: Land | null = null;
+  walk: WalkRun | null = null;
+  /** solid page edges (the walk has none) */
+  x0 = 0;
+  x1: number = WORLD.W;
+  /** where the contact grid starts; the walk slides it along */
+  gridX = 0;
   /** step time of the last step in ms (filled by callers that measure) */
   lastStepMs = 0;
 
@@ -125,7 +183,7 @@ export class World {
       );
     }
     for (const t of opts.terrain ?? []) this.addTerrain(t);
-    this.gw = Math.ceil(this.W / this.cell) + 2;
+    this.gw = Math.ceil((opts.wide ?? this.W) / this.cell) + 2;
     this.gh = Math.ceil((this.H - this.gy0 + 400) / this.cell);
     this.head = new Int32Array(this.gw * this.gh);
     this.next = new Int32Array(this.P.cap);
@@ -148,6 +206,14 @@ export class World {
   /** Top surface of terrain at x, at or below fromY (Infinity if none). */
   groundY(x: number, fromY: number): number {
     let best = Infinity;
+    if (this.land) {
+      const y = this.land.floor(x);
+      if (y >= fromY - 2) best = y;
+      else {
+        const g = this.land.y(x);
+        if (g >= fromY - 2) best = g;
+      }
+    }
     for (const T of this.terrain) {
       if (x < T.minX || x > T.maxX || T.maxY < fromY) continue;
       const pts = T.pts;
@@ -170,12 +236,30 @@ export class World {
   // ------------------------------------------------------------------ creatures
 
   /** Birth: strokes that touch become one creature each. Returns new creatures. */
-  addStrokes(strokes: readonly (readonly PenPt[])[], team = 0): Creature[] {
+  addStrokes(strokes: readonly (readonly PenPt[])[], team = 0, color = 0, solo = false): Creature[] {
+    if (strokes.some((s) => s.some((p) => !isFinite(p.x + p.y)))) strokes = strokes.map((s) => s.filter((p) => isFinite(p.x + p.y)));
+    // a tap is a dot: an eye, or a freckle
+    strokes = strokes.map((s) => (s.length === 1 ? [s[0], { ...s[0], x: s[0].x + 0.5 }] : s));
     // Daily "Mirror": every stroke is drawn again reflected across the page's centre
     if (this.level?.def.mod === 'mirror') strokes = [...strokes, ...strokes.map((s) => s.map((p) => ({ ...p, x: this.W - p.x })))];
     const usable = strokes.filter((s) => s.length >= 2);
     if (!usable.length) return [];
-    const built = buildBodies(this, usable);
+    let groups0 = readDrawing(usable);
+    // the walk goes right: a body drawn facing left turns around as it wakes (the painter shows
+    // the turn; its physics starts out facing the way it goes)
+    const turned = new Set<number>();
+    if (this.walk && !solo) {
+      for (const G of groups0) {
+        const all = [...G.body, ...G.marks.map((m) => m.stroke)];
+        if (!facesLeft(usable, G) || this.nearInk(all.map((i) => usable[i])) || spansHurdle(this, all.map((i) => usable[i]))) continue;
+        let x0 = Infinity,
+          x1 = -Infinity;
+        for (const i of all) for (const q of usable[i]) (x0 = Math.min(x0, q.x)), (x1 = Math.max(x1, q.x));
+        for (const i of all) (usable[i] = usable[i].map((q) => ({ ...q, x: x0 + x1 - q.x }))), turned.add(i);
+      }
+      if (turned.size) groups0 = readDrawing(usable);
+    }
+    const built = buildBodies(this, usable, groups0, color);
     if (!built.particles.length) return [];
     const groups = components(this, built.particles, built.cons);
     const springs = makeSprings(this, built.springs);
@@ -183,10 +267,13 @@ export class World {
     for (const g of groups) {
       // grafting (design §3): ink that touches a living creature becomes part of it
       // (never across teams: a Sumo player's ink can't weld onto the opponent, or it onto them)
-      const host = this.touching(g, team);
-      const cr = this.makeCreature(g, built.cons, built.loops, built.lumps, springs, built.skins, usable as PenPt[][], host !== null);
+      // on the walk, ink laid across a gap is somebody new even where it touches a foot
+      const host = solo || (this.walk && bridgeOver(this, g)) ? null : this.touching(g, team);
+      const cr = this.makeCreature(g, built.cons, built.loops, built.lumps, springs, built.skins, usable as PenPt[][], host !== null, built.parts);
       if (!cr) continue;
       cr.team = team;
+      cr.color = color;
+      cr.turned = turned.size > 0 && g.some((i) => turned.has(this.P.stroke[i]));
       // Daily "Heavy Ink": every new part, grafts too, so one body never mixes masses;
       // m and im move together or the reaction impulses stop conserving momentum
       if (this.level?.def.mod === 'heavy')
@@ -198,6 +285,23 @@ export class World {
       else made.push(cr);
     }
     return this.level?.def.mod ? applyMod(this, made, this.level.def.mod) : made;
+  }
+
+  /** Would these strokes grow onto somebody? */
+  private nearInk(strokes: readonly (readonly PenPt[])[]): boolean {
+    const P = this.P;
+    const r2 = BODY.graftDist * BODY.graftDist * 1.5;
+    for (const cr of this.creatures) {
+      if (!cr.alive) continue;
+      for (const s of strokes)
+        for (const q of s)
+          for (const j of cr.ids) {
+            const dx = P.x[j] - q.x,
+              dy = P.y[j] - q.y;
+            if (dx * dx + dy * dy < r2) return true;
+          }
+    }
+    return false;
   }
 
   /** The living creature that new particles touch most, if any. */
@@ -243,7 +347,7 @@ export class World {
     rcx /= m;
     rcy /= m;
     const raw = (host as Creature & { angle?: number }).angle ?? 0;
-    const ang = host.rolling ? raw : raw * (1 - host.stats.balance);
+    const ang = host.rolling ? raw : raw * (1 - this.balanceOf(host));
     const fl = host.flip < 0 ? -1 : 1;
     const co = F.cos(-ang),
       si = F.sin(-ang);
@@ -274,6 +378,16 @@ export class World {
     host.springs = host.springs.concat(part.springs);
     host.skins = host.skins.concat(part.skins);
     host.strokes = host.strokes.concat(part.strokes);
+    // drawn parts ride along; a host that had no face takes the new one
+    const roomBase = host.rooms.length;
+    host.rooms = host.rooms.concat(part.rooms);
+    host.marks = host.marks.concat(part.marks);
+    if (part.headRoom >= 0 && (host.head.kind === 'point' || host.head.kind === 'lump' || (part.drawn && !host.drawn))) {
+      host.headRoom = roomBase + part.headRoom;
+      host.drawn = part.drawn;
+    }
+    const seam = welds[welds.length >> 1];
+    if (seam !== undefined) host.tapes.push({ c: seam, color: part.color });
     part.alive = false; // its particles and constraints now belong to the host
     readAnatomy(this, host);
     const after = { hands: host.limbs.filter((l) => !l.foot).length, feet: host.limbs.filter((l) => l.foot).length, loops: host.loops.length, springs: host.springs.length, lumps: host.lumps.length };
@@ -301,6 +415,7 @@ export class World {
     skins: number[],
     strokes: PenPt[][],
     piece = false,
+    parts: Built['parts'] = [],
   ): Creature | null {
     const P = this.P,
       C = this.C;
@@ -328,7 +443,14 @@ export class World {
       lumps: lumps.filter((l) => set.has(l.centre)),
       springs: springs.filter((s) => set.has(s.a) && set.has(s.b)),
       limbs: [],
-      head: { kind: 'point', loop: -1, point: ids[0], r: 10 },
+      head: { kind: 'point', loop: -1, point: ids[0], r: 10, ids: [ids[0]] },
+      rooms: [],
+      headRoom: -1,
+      marks: [],
+      drawn: null,
+      tapes: [],
+      temper: 'sweet',
+      color: 0,
       kind: 'biped',
       gait: 'walk',
       front: 0,
@@ -349,13 +471,30 @@ export class World {
         return false;
       }),
       strokes: myStrokes.map((s) => s.map((p) => ({ x: p.x, y: p.y }))),
+      leapUntil: -9,
+      leapVx: 0,
+      bounceAt: 0,
+      bounceV: 0,
+      pace: 0,
+      push: 1,
+      stallT: 0,
+      bridge: null,
+      turned: false,
       isPiece: piece,
       grownFrom: -1,
       announce: null,
       wetUntil: 0,
     };
     this.creatures.push(cr);
+    for (const p of parts) {
+      if (!set.has(p.ids[0])) continue;
+      if (p.headRoom >= 0 && cr.headRoom < 0) cr.headRoom = cr.rooms.length + p.headRoom;
+      cr.rooms.push(...p.rooms);
+      cr.marks.push(...p.marks);
+      cr.drawn ??= p.drawn;
+    }
     readAnatomy(this, cr);
+    cr.temper = temperOf(cr, myStrokes);
     if (!piece) {
       this.liftOut(cr);
       for (const i of cr.ids) {
@@ -383,9 +522,9 @@ export class World {
       maxX = Math.max(maxX, P.x[i]);
     }
     let sx = 0;
-    if (minX < BODY.radius) sx = BODY.radius - minX;
-    else if (maxX > this.W - BODY.radius) sx = this.W - BODY.radius - maxX;
-    if (maxX - minX > this.W - 2 * BODY.radius) sx = (this.W - (maxX + minX)) / 2;
+    if (minX < this.x0 + BODY.radius) sx = this.x0 + BODY.radius - minX;
+    else if (maxX > this.x1 - BODY.radius) sx = this.x1 - BODY.radius - maxX;
+    if (maxX - minX > this.x1 - this.x0 - 2 * BODY.radius) sx = (this.x0 + this.x1 - (maxX + minX)) / 2;
     for (const i of cr.ids) P.x[i] += sx;
     for (let k = 0; k < 400; k++) {
       let hit = false;
@@ -424,18 +563,13 @@ export class World {
 
   headPos(cr: Creature): Pt {
     const P = this.P;
-    if (cr.head.kind === 'loop' && cr.loops[cr.head.loop]) {
-      const ring = cr.loops[cr.head.loop].ring;
-      let x = 0,
-        y = 0;
-      for (const i of ring) {
-        x += P.x[i];
-        y += P.y[i];
-      }
-      return { x: x / ring.length, y: y / ring.length };
+    let x = 0,
+      y = 0;
+    for (const i of cr.head.ids) {
+      x += P.x[i];
+      y += P.y[i];
     }
-    const i = cr.head.point;
-    return { x: P.x[i], y: P.y[i] };
+    return { x: x / cr.head.ids.length, y: y / cr.head.ids.length };
   }
 
   centroid(cr: Creature): Pt & { m: number } {
@@ -517,6 +651,7 @@ export class World {
     if (this.tearsThisStep) this.sever();
     this.cleanup();
     if (this.level) levelStep(this);
+    if (this.walk) walkStep(this);
     this.t += WORLD.dt;
     this.steps++;
   }
@@ -582,6 +717,11 @@ export class World {
     }
   }
 
+  /** How upright a body keeps itself (walking someone home, everyone tries harder). */
+  balanceOf(cr: Creature): number {
+    return this.walk ? Math.max(WALK.balance, cr.stats.balance) : cr.stats.balance;
+  }
+
   /** Shape matching with the balance (upright) cheat and spring-aware targets. */
   shapeMatch(cr: Creature) {
     const P = this.P,
@@ -639,7 +779,7 @@ export class World {
     }
     const raw = F.atan2(ss, sc);
     (cr as Creature & { angle?: number }).angle = raw;
-    const ang = cr.rolling ? raw : raw * (1 - cr.stats.balance);
+    const ang = cr.rolling ? raw : raw * (1 - this.balanceOf(cr));
     const co = F.cos(ang),
       si = F.sin(ang);
     const k0 = SHAPE.k * (cr.flip !== cr.flipTo ? LOCO.turnShape : 1); // a turning body is led, not forced
@@ -704,8 +844,8 @@ export class World {
   }
 
   /** Closest terrain contact for a circle: push direction (nx,ny) and depth. */
-  terrainHit(x: number, y: number, r: number): { nx: number; ny: number; depth: number; fr: number } | null {
-    let best: { nx: number; ny: number; depth: number; fr: number } | null = null;
+  terrainHit(x: number, y: number, r: number, owner = -9): { nx: number; ny: number; depth: number; fr: number } | null {
+    let best: { nx: number; ny: number; depth: number; fr: number } | null = this.land ? this.land.hit(x, y, r, owner) : null;
     for (const T of this.terrain) {
       if (T.broken) continue;
       if (x < T.minX - r || x > T.maxX + r || y < T.minY - r || y > T.maxY + r) continue;
@@ -762,9 +902,9 @@ export class World {
       const x = P.x[i],
         y = P.y[i];
       // page walls (left/right); the top is open
-      if (x < r) P.x[i] = r;
-      else if (x > this.W - r) P.x[i] = this.W - r;
-      const hit = this.terrainHit(P.x[i], y, r);
+      if (x < this.x0 + r) P.x[i] = this.x0 + r;
+      else if (x > this.x1 - r) P.x[i] = this.x1 - r;
+      const hit = this.terrainHit(P.x[i], y, r, P.owner[i]);
       if (hit) {
         P.x[i] += hit.nx * hit.depth;
         P.y[i] += hit.ny * hit.depth;
@@ -782,8 +922,8 @@ export class World {
   }
 
   private bodyTerrain(b: Body) {
-    if (b.x < b.r) b.x = b.r;
-    if (b.x > this.W - b.r) b.x = this.W - b.r;
+    if (b.x < this.x0 + b.r) b.x = this.x0 + b.r;
+    if (b.x > this.x1 - b.r) b.x = this.x1 - b.r;
     for (let k = 0; k < 2; k++) {
       const hit = this.terrainHit(b.x, b.y, b.r);
       if (!hit) break;
@@ -850,7 +990,7 @@ export class World {
   }
 
   cellOf(x: number, y: number) {
-    let cx = Math.floor(x / this.cell) + 1,
+    let cx = Math.floor((x - this.gridX) / this.cell) + 1,
       cy = Math.floor((y - this.gy0) / this.cell);
     if (cx < 0) cx = 0;
     else if (cx >= this.gw) cx = this.gw - 1;
@@ -861,7 +1001,7 @@ export class World {
 
   /** Iterate particles near (x,y) within the 3×3 cells. */
   forNear(x: number, y: number, fn: (i: number) => void) {
-    let cx = Math.floor(x / this.cell) + 1,
+    let cx = Math.floor((x - this.gridX) / this.cell) + 1,
       cy = Math.floor((y - this.gy0) / this.cell);
     cx = Math.max(0, Math.min(this.gw - 1, cx));
     cy = Math.max(0, Math.min(this.gh - 1, cy));
@@ -895,6 +1035,8 @@ export class World {
             if (nx < 0 || nx >= gw || ny >= gh) continue;
             for (let j = k === 0 ? this.next[i] : this.head[ny * gw + nx]; j !== NO_HIT; j = this.next[j]) {
               if (P.owner[j] === oi && oi !== -1) continue;
+              // on the walk friends pass through each other: a party never jams
+              if (this.walk) continue;
               if (oi === GUY_OWNER || P.owner[j] === GUY_OWNER) {
                 // ...and he walks between the legs of a creature leading him home
                 const o = oi === GUY_OWNER ? P.owner[j] : oi;
@@ -1167,8 +1309,14 @@ export class World {
       const groups = components(this, cr.ids, cr.cons);
       if (groups.length < 2) continue;
       // the piece with the head keeps the identity; else the heaviest
-      const headP = cr.head.kind === 'loop' && cr.loops[cr.head.loop] ? cr.loops[cr.head.loop].ring[0] : cr.head.point;
-      let keep = groups.findIndex((g) => g.includes(headP));
+      // (a cut across the head: the side with more of it)
+      const headSet = new Set(cr.head.ids);
+      let keep = -1,
+        hn = 0;
+      groups.forEach((g, k) => {
+        const n = g.reduce((s, i) => s + (headSet.has(i) ? 1 : 0), 0);
+        if (n > hn) (hn = n), (keep = k);
+      });
       if (keep < 0) {
         let bm = -1;
         groups.forEach((g, k) => {
@@ -1183,6 +1331,18 @@ export class World {
       const keepSet = new Set(groups[keep]);
       const others = groups.filter((_, k) => k !== keep);
       const allCons = cr.cons;
+      const allRooms = cr.rooms,
+        allMarks = cr.marks;
+      // colour and marks stay with the side that holds most of what they sit on
+      const share = (ids: number[], set: Set<number>) => ids.reduce((s, i) => s + (set.has(i) ? 1 : 0), 0) / Math.max(1, ids.length);
+      const splitRooms = (set: Set<number>) => allRooms.map((r) => cutRoom(r, set));
+      const headWas = cr.headRoom;
+      cr.rooms = splitRooms(keepSet).map((r, k) => r ?? { ...allRooms[k], ids: [], n: 0 });
+      cr.marks = allMarks.filter((m) => share(m.anchor.ids, keepSet) > 0.45);
+      if (cr.drawn && share(cr.drawn.anchor.ids, keepSet) < 0.45) cr.drawn = null;
+      for (const m of [...cr.rooms, ...cr.marks, ...(cr.drawn ? [cr.drawn] : [])]) keepAnchor(m.anchor, keepSet);
+      cr.headRoom = headWas;
+      cr.tapes = cr.tapes.filter((t) => !C.dead[t.c]);
       cr.ids = groups[keep].slice().sort((a, b) => a - b);
       cr.cons = allCons.filter((c) => keepSet.has(C.a[c]) && keepSet.has(C.b[c]));
       // drop bends that now straddle pieces
@@ -1206,6 +1366,10 @@ export class World {
         const piece = this.makeCreature(g, gc, cr.loops.concat(), cr.lumps.concat(), cr.springs.concat(), cr.skins, oldStrokes.map((s) => s), true);
         if (!piece) continue;
         piece.grownFrom = cr.id;
+        piece.color = cr.color;
+        piece.rooms = splitRooms(set).filter((r) => r !== null);
+        piece.marks = allMarks.filter((m) => !cr.marks.includes(m) && share(m.anchor.ids, set) > 0.45);
+        for (const m of [...piece.rooms, ...piece.marks]) keepAnchor(m.anchor, set);
         piece.team = cr.team;
         piece.seed = (cr.seed * 31 + piece.id * 7) >>> 0;
         piece.firstName = '';
@@ -1225,7 +1389,7 @@ export class World {
       if (!cr.alive) continue;
       let any = false;
       for (const i of cr.ids)
-        if (P.y[i] < WORLD.killY) {
+        if (P.y[i] < WORLD.killY + (this.walk ? 900 : 0)) {
           any = true;
           break;
         }
@@ -1235,7 +1399,7 @@ export class World {
       }
       for (const i of cr.ids) if (!isFinite(P.x[i]) || !isFinite(P.y[i])) this.nanSeen = true;
     }
-    for (const b of this.bodies) if (b.alive && b.y > WORLD.killY) b.alive = false;
+    for (const b of this.bodies) if (b.alive && b.y > WORLD.killY + (this.walk ? 900 : 0)) b.alive = false;
   }
 
   /** Stable hash of the full state, for determinism checks. */

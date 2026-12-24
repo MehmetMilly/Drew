@@ -72,6 +72,43 @@ export const CLASSIFY = {
   scribbleMinHull: 400,
 };
 
+/** Reading a drawing like a person would (design.md §4, read.ts). Lengths in px, `cells` in raster cells. */
+export const READ = {
+  leftMin: 0.05, // a face this far (× width) left of the middle: the body was drawn facing left
+  sample: 6, // px between the points a stroke is judged by
+  gapMin: 26, // strokes this close belong to one creature...
+  gapFrac: 0.24, // ...or within this fraction of the bigger stroke's size...
+  gapMax: 78, // ...but never further than this
+  cells: 96, // raster resolution across the drawing
+  cellMin: 2.5,
+  closeLevels: [1, 2, 3.2, 4.6, 6], // wall thickness steps (cells): each closes gaps up to twice as wide
+  closeCells: 6,
+  openFrac: 0.14, // an area with more open edge than this is not closed (the space between legs)
+  roomMinCells: 14,
+  roomMinArea: 160,
+  touchCells: 2.3, // a stroke this near the outside is part of the outline...
+  touchFrac: 0.35, // ...along at least this fraction of it; anything less was drawn inside
+  frameFrac: 0.5, // an inner stroke this long, joined at both ends, is a beam and keeps its physics
+  braceTouch: 14,
+  looseMin: 0.3, // a stroke at least this fraction of the drawing...
+  looseGap: 0.24, // ...whose ends are this near (× its length) reads as a closed shape
+  eyeMax: 0.5, // × the room's diameter
+  pairMin: 1.7, // two marks must score this to be a pair of eyes...
+  oneMin: 0.95, // ...one mark this to be the eye of a profile
+  mouthMin: 0.12,
+  bulgeMin: 0.26, // a head bulge in an animal's outline is at least this fraction of its body's width...
+  neck: 0.72, // ...and joined to it by a neck narrower than this fraction of itself
+  faceUp: 0.55, // how strongly a face the game adds leans to the top of its area
+  tendon: 1, // px: loose parts of one drawing are held to it by a taped joint
+};
+
+/** Temperament from how it was drawn (creature.temper). */
+export const TEMPER = {
+  huge: 560, // px: a creature this big is sleepy
+  hurried: 1500, // px/s of pen: jumpy
+  careful: 330, // px/s: proud
+};
+
 export const SHAPE = {
   k: 0.12,
   balance2: 0.85,
@@ -220,8 +257,8 @@ export const PEN = {
   minCutoff: 1.6,
   beta: 0.012,
   dCutoff: 1.0,
-  minWidth: 5,
-  maxWidth: 7,
+  minWidth: 5.5,
+  maxWidth: 7.5,
 };
 
 export const KIND = {
@@ -230,9 +267,19 @@ export const KIND = {
 };
 
 export const LOOK = {
+  edge: 4.5, // px: the paper-white edge round a creature
+  edgeColor: '#FFFDF7',
+  turnAt: 0.42, // s old: a body drawn facing left turns around...
+  turnT: 0.24, // ...this fast
+  washUnder: 13, // px the colour runs under the line around it
+  bloom: 0.55, // s for watercolour to flood a new body
+  eyesAfter: 0.32, // s after birth the eyes pop open (the colour goes first)
+  tapeW: 26,
+  tapeH: 15,
   boilFps: 8,
   faceTurn: 0.28, // eye cluster shift toward the facing side, × head radius
   birthPop: 0.45, // s for the eyes to pop open and settle
+  lumpHead: 0.25, // a scribble with at least this share of the ink is the head of a body with no closed shape
   pointHeadMin: 16, // eye-cluster radius for creatures without a loop head
   pointHeadMax: 26,
   pointHeadK: 0.06,
@@ -244,6 +291,20 @@ export const LOOK = {
   nameplateSlap: 0.16,
   blinkMin: 2,
   blinkMax: 5,
+};
+
+/** The face rig (render/face.ts). */
+export const FACE = {
+  pop: 0.45, // s for the eyes to pop open and settle
+  stiff: 260, // spring toward a mood: per s²...
+  damp: 24, // ...and its damping per s (a small overshoot)
+  talkHz: 11,
+  pupil: 0.62, // × eye radius
+  eyeMin: 8, // px: radius of the eyes the game adds
+  eyeMax: 24,
+  eyeK: 0.3, // × head radius
+  drawnMin: 6.5, // px: drawn eyes smaller than this are opened up to it
+  dotOpen: 2.1, // a drawn dot becomes the pupil of an eye this many times its size
 };
 
 export const COLORS = {
@@ -560,4 +621,88 @@ export const DOODLE = {
   waterDepth: 150, // px of water when it is on: over his head, so someone has to float him
   wind: 2600, // the gale's force
   lowGravity: 0.35, // × gravity when it is on
+};
+
+/** The Long Walk (design.md §12, walk.ts). */
+export const WALK = {
+  metre: 40, // px
+  startY: 900, // px: ground height at the start
+  // how bodies travel: everyone keeps up a walking pace, whatever their shape
+  speedMul: 1.3,
+  speedMin: 135,
+  speedMax: 260,
+  balance: 0.86, // carrying someone, they keep upright better than in the toy
+  bounceVy: 300, // px/s up: a legless body's bounce...
+  bounceVySize: 0.45, // ...plus this per px of size
+  bounceEvery: 0.16, // s on the ground between bounces (it squashes)
+  sag: 0.12, // px a bridge sinks per unit of mass on its back...
+  sagMax: 16, // ...at most
+  // keeping pace: a body that lags tries harder, one that is stuck gives a hop
+  paceEase: 0.03, // per step smoothing of the measured speed
+  pushRate: 1.2, // per s at full lag
+  pushMin: 0.45,
+  pushMax: 2.4,
+  stallFrac: 0.35, // of its pace: slower than this is stalled...
+  stallT: 0.8, // ...and after this long it hops
+  stallHop: 110, // px
+  brake: 0.16, // servo gain that brings a stopping body to rest
+  // leaps over gaps (px)
+  hopBase: 62,
+  hopLeg: 0.5, // + per px of leg
+  hopSize: 0.2, // + per px of size
+  hopHeavy: 0.75, // × with scribble mass aboard
+  hopSpring: 1.9, // × with a spring leg
+  hopMax: 330,
+  leapVy: 520,
+  climbBase: 34, // px of cliff anyone hops up
+  climbLeg: 0.45,
+  climbSize: 0.16,
+  climbSpring: 2,
+  climbMax: 260,
+  look: 26, // px ahead of the front foot a drop or wall stops it
+  panic: 230, // px: with the Eraser this close it jumps anyway
+  waitMax: 9, // s it dithers at an edge before it tries anyway
+  // Little Guy
+  guySpeed: 74,
+  boardDist: 120,
+  boardAge: 0.75, // s after birth before he climbs on (let the birth land first)
+  // the Eraser
+  eraserStart: 640, // px behind the start
+  eraserLag: 860, // px: it never falls further back than this
+  eraserV0: 58, // px/s at 0 m...
+  eraserV1: 128, // ...rising to this...
+  eraserFull: 900, // ...by this many metres
+  eraserRub: 4, // points it rubs out of each creature it touches, per step
+  eraserWake: 260, // px he walks before it appears
+  // the party
+  partyMax: 6,
+  follow: 70, // px between followers
+  // ink (px of line)
+  inkMax: 1100,
+  inkStart: 760,
+  inkBottle: 380,
+  inkPerMetre: 1.6,
+  // hazards
+  snipSpeed: 430,
+  snipTell: 1.05,
+  snipR: 17,
+  boulderTough: 74, // mass a body needs to shatter a boulder of radius 40
+  boulderCuts: 5, // links a boulder takes on its way through anything lighter
+  treadT: 0.3, // s a smudger nibbles at a passing body before it is trodden on
+  stampEvery: 2.3,
+  stampFall: 0.12,
+  stampHold: 0.42,
+};
+
+/** The walk on screen: camera, pen timing. */
+export const WALKVIEW = {
+  width: 510, // world px across a phone
+  widest: 800, // ...at most, to fit a big creature or a wide hole
+  tall: 860, // world px down a landscape screen
+  lead: 0.16, // he stands this far left of the middle (× width)
+  ground: 0.735, // the ground runs this far down the screen
+  drawTime: 0.03, // speed of time while the pen is down or ink is wet
+  dry: 0.62, // s after the last stroke before it wakes
+  dryFirst: 0.95, // ...the very first time: people add legs
+  firstInk: 3000, // px of line the first creature may use
 };

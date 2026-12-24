@@ -7,19 +7,12 @@ import { guyCentre } from '../sim/littleguy';
 import { World, SimEvent } from '../sim/world';
 import type { Creature } from '../sim/creature';
 import { PF, CT } from '../sim/store';
-import { isBlinking } from '../sim/brain';
-import { inkPattern, pencilVersion } from './pencils';
-import { ribbon, widthPx } from './graphite';
-import { drawFace } from './face';
+import { CreaturePainter } from './creature';
 import { boil1, boilFrame } from './boil';
 import { hashNoise } from '../sim/rng';
 
 type Ctx = CanvasRenderingContext2D;
 
-const MAXP = 16384;
-const XS = new Float32Array(MAXP),
-  YS = new Float32Array(MAXP),
-  WS = new Float32Array(MAXP);
 
 interface Plate {
   cr: number;
@@ -46,8 +39,6 @@ export interface RenderOpts {
 }
 
 export class WorldRenderer {
-  private pattern: CanvasPattern | null = null;
-  private patternV = -1;
   plates: Plate[] = [];
   private flashes: { id: number; t0: number }[] = [];
   private dusts: Dust[] = [];
@@ -56,10 +47,16 @@ export class WorldRenderer {
   private seen = 0;
   private terrainCache = new Map<number, { xs: number[]; ys: number[]; s: number[]; key: string }>();
 
-  constructor(private w: World) {}
+  readonly painter: CreaturePainter;
+  private lastReal = 0;
+
+  constructor(private w: World) {
+    this.painter = new CreaturePainter(w);
+  }
 
   reset(w: World) {
     this.w = w;
+    this.painter.w = w;
     this.plates = [];
     this.flashes = [];
     this.dusts = [];
@@ -110,7 +107,6 @@ export class WorldRenderer {
   draw(g: Ctx, o: RenderOpts) {
     const w = this.w;
     this.events();
-    if (!this.pattern || this.patternV !== pencilVersion()) (this.pattern = inkPattern(g)), (this.patternV = pencilVersion());
     const frame = boilFrame(o.realT);
     drawCountdown(g, w);
     drawGoal(g, w);
@@ -125,9 +121,10 @@ export class WorldRenderer {
     this.drawFlashes(g, o.alpha);
     for (const cr of w.creatures) if (cr.alive) this.drawShadow(g, cr, o.alpha);
     this.drawSleepingFoe(g, frame);
-    this.drawInk(g, o.alpha, frame);
+    const dt = Math.min(0.1, Math.max(0, o.realT - this.lastReal));
+    this.lastReal = o.realT;
+    for (const cr of w.creatures) if (cr.alive) this.painter.draw(g, cr, { alpha: o.alpha, realT: o.realT, dt, frame, foe: cr.team === 1 });
     this.drawDust(g);
-    for (const cr of w.creatures) if (cr.alive) this.drawCreatureFace(g, cr, o, frame);
     if (o.intentLines !== false) for (const cr of w.creatures) if (cr.alive) this.drawIntent(g, cr, o);
     drawFire(g, w);
     if (w.guy) drawGuy(g, w, w.guy, o.alpha, frame);
@@ -151,53 +148,7 @@ export class WorldRenderer {
   }
 
   headView(cr: Creature, a: number) {
-    const w = this.w;
-    let hx = 0,
-      hy = 0;
-    let r = cr.head.r;
-    let angle = 0;
-    if (cr.head.kind === 'loop' && cr.loops[cr.head.loop]) {
-      const ring = cr.loops[cr.head.loop].ring;
-      for (const i of ring) {
-        hx += this.px(i, a);
-        hy += this.py(i, a);
-      }
-      hx /= ring.length;
-      hy /= ring.length;
-      // ring orientation vs rest
-      let rcx = 0,
-        rcy = 0;
-      for (const i of ring) {
-        rcx += w.P.rx[i];
-        rcy += w.P.ry[i];
-      }
-      rcx /= ring.length;
-      rcy /= ring.length;
-      let sc = 0,
-        ss = 0;
-      for (const i of ring) {
-        const rx = (w.P.rx[i] - rcx) * cr.flip,
-          ry = w.P.ry[i] - rcy,
-          qx = this.px(i, a) - hx,
-          qy = this.py(i, a) - hy;
-        sc += rx * qx + ry * qy;
-        ss += rx * qy - ry * qx;
-      }
-      angle = Math.atan2(ss, sc);
-      // a roller's eyes stay level while its body turns over, like a hamster in a ball
-      if (cr.gait === 'roll') angle = 0;
-      // the face turns toward where it's heading
-      hx += cr.face.side * r * LOOK.faceTurn;
-    } else {
-      const i = cr.head.point;
-      hx = this.px(i, a);
-      r = cr.head.r;
-      hy = this.py(i, a) - r * 0.6;
-      angle = ((cr as Creature & { angle?: number }).angle ?? 0) * (1 - cr.stats.balance);
-    }
-    const er = cr.head.kind === 'point' ? Math.max(6.5, Math.min(11, r * 0.45)) : Math.max(5, Math.min(11, r * 0.3));
-    const gap = er * 1.12;
-    return { hx, hy, angle, er, gap, r };
+    return this.painter.headView(cr, a);
   }
 
   // ---------------------------------------------------------------- ink
@@ -233,92 +184,6 @@ export class WorldRenderer {
     g.font = '20px "Patrick Hand", cursive';
     g.fillText('z', top.x + 38, top.y - 42 + bob);
     g.restore();
-  }
-
-  private drawInk(g: Ctx, a: number, frame: number) {
-    const w = this.w,
-      P = w.P,
-      C = w.C;
-    g.fillStyle = this.pattern!;
-    g.globalAlpha = 0.93;
-    const foeInk = (i: number) => w.creatures[P.owner[i]]?.team === 1;
-    for (const sk of w.skins) {
-      // colour jobs: the player's ink is graphite; a Sumo opponent is part of the world (felt)
-      const pi = sk.lump ? sk.lump.centre : sk.pa[0];
-      const foe = pi >= 0 && foeInk(pi);
-      g.fillStyle = foe ? COLORS.felt : this.pattern!;
-      const wk = foe ? LOOK.foeWidth : 1; // a bolder felt-tip line, like the terrain's
-      let n = 0;
-      const flush = () => {
-        if (n > 0) ribbon(g, XS, YS, WS, 0, n, 9, 11, sk.closed && n === sk.n);
-        n = 0;
-      };
-      let lumpCos = 1,
-        lumpSin = 0,
-        lcx = 0,
-        lcy = 0;
-      if (sk.lump) {
-        const L = sk.lump;
-        if (!P.isAlive(L.centre) || !w.creatures[P.owner[L.centre]]?.alive) continue;
-        lcx = this.px(L.centre, a);
-        lcy = this.py(L.centre, a);
-        let sc = 0,
-          ss = 0;
-        for (const i of L.ring) {
-          const rx = P.rx[i] - P.rx[L.centre],
-            ry = P.ry[i] - P.ry[L.centre],
-            qx = this.px(i, a) - lcx,
-            qy = this.py(i, a) - lcy;
-          sc += rx * qx + ry * qy;
-          ss += rx * qy - ry * qx;
-        }
-        const th = Math.atan2(ss, sc);
-        lumpCos = Math.cos(th);
-        lumpSin = Math.sin(th);
-      }
-      let s = 0;
-      for (let k = 0; k < sk.n; k++) {
-        if (k > 0) s += Math.hypot(sk.dx[k] - sk.dx[k - 1], sk.dy[k] - sk.dy[k - 1]);
-        let x: number, y: number;
-        if (sk.lump) {
-          const dx = sk.dx[k] - P.rx[sk.lump.centre],
-            dy = sk.dy[k] - P.ry[sk.lump.centre];
-          x = lcx + dx * lumpCos - dy * lumpSin;
-          y = lcy + dx * lumpSin + dy * lumpCos;
-        } else {
-          const pa = sk.pa[k],
-            pb = sk.pb[k],
-            cid = sk.cid[k];
-          const ok = P.isAlive(pa) && P.isAlive(pb) && (cid < 0 || !C.dead[cid]) && w.creatures[P.owner[pa]]?.alive;
-          if (!ok) {
-            flush();
-            continue;
-          }
-          // a new owner (after a sever) starts a new ribbon
-          if (n > 0 && k > 0 && P.owner[sk.pa[k - 1]] !== P.owner[pa]) flush();
-          const ax = this.px(pa, a),
-            ay = this.py(pa, a),
-            bx = this.px(pb, a),
-            by = this.py(pb, a);
-          const dx = bx - ax,
-            dy = by - ay;
-          const L = Math.hypot(dx, dy) || 1;
-          const t = sk.t[k],
-            off = sk.off[k];
-          x = ax + dx * t - (dy / L) * off;
-          y = ay + dy * t + (dx / L) * off;
-        }
-        x += boil1(sk.stroke * 2 + 1, s, frame) * LOOK.boilAmp;
-        y += boil1(sk.stroke * 2 + 2, s, frame) * LOOK.boilAmp;
-        XS[n] = x;
-        YS[n] = y;
-        WS[n] = widthPx(sk.width[k]) * wk;
-        n++;
-        if (n >= MAXP - 1) flush();
-      }
-      flush();
-    }
-    g.globalAlpha = 1;
   }
 
   private drawFlashes(g: Ctx, a: number) {
@@ -451,12 +316,6 @@ export class WorldRenderer {
     g.globalAlpha = alpha;
     g.drawImage(shadowSprite, cx - wdt, gy - wdt * 0.18, wdt * 2, wdt * 0.36);
     g.globalAlpha = 1;
-  }
-
-  private drawCreatureFace(g: Ctx, cr: Creature, o: RenderOpts, frame: number) {
-    const v = this.headView(cr, o.alpha);
-    // a point head (worm): small eyes perched on the end
-    drawFace(g, cr, { ...v, blinking: isBlinking(this.w, cr), mode: cr.brain.plan !== 'toy' && cr.brain.plan !== 'hug' && cr.brain.mode !== 'idle' ? cr.brain.plan : cr.brain.mode, frame, t: o.realT, age: this.w.t - cr.bornAt });
   }
 
   private drawIntent(g: Ctx, cr: Creature, o: RenderOpts) {

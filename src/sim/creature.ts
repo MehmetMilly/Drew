@@ -57,6 +57,58 @@ export interface Loop {
   area: number;
 }
 
+/** A patch of the body something drawn rides on: it follows these particles as they move. */
+export interface Anchor {
+  ids: number[];
+  /** where those particles were when it was attached */
+  ax: number[];
+  ay: number[];
+}
+
+/** A closed area of the body: it fills with colour, and one of them is the head. */
+export interface RoomPart {
+  /** its outline particles */
+  ids: number[];
+  /** outline vertices bound to body links, like a skin */
+  n: number;
+  pa: Int32Array;
+  pb: Int32Array;
+  t: Float32Array;
+  off: Float32Array;
+  /** drawn position, for the bloom at birth */
+  dx: Float32Array;
+  dy: Float32Array;
+  area: number;
+  /** where a face sits in it, and the radius of the space there (drawn coordinates) */
+  fx: number;
+  fy: number;
+  fr: number;
+  anchor: Anchor;
+  /** outline particles it was drawn with (a head that lost most of them is gone) */
+  full: number;
+  color: number;
+  bornAt: number;
+}
+
+/** A stroke drawn inside the body (a spot, a window, a nose): no physics, it rides along. */
+export interface MarkPart {
+  x: Float32Array;
+  y: Float32Array;
+  width: Float32Array;
+  time: Float32Array;
+  anchor: Anchor;
+  role: 'deco' | 'eye' | 'mouth';
+  color: number;
+  serial: number;
+}
+
+/** The face the player drew: the game plays it, instead of adding its own. */
+export interface DrawnFace {
+  anchor: Anchor;
+  eyes: { x: number; y: number; rx: number; ry: number; kind: 'ring' | 'dot' }[];
+  mouth: { x: number; y: number; w: number; h: number; open: boolean; curve: number } | null;
+}
+
 export interface Face {
   lookX: number;
   lookY: number;
@@ -72,15 +124,19 @@ export interface Face {
   dizzy: number;
   hurt: number;
   strain: number;
+  /** 0..1: something is coming for it or for Little Guy */
+  fear: number;
   upsideT: number;
   /** -1..1: eyes slide toward the side the creature faces (a face turning to profile). */
   side: number;
 }
 
 export interface Brain {
+  /** the walk: a pause it must keep (edge of a pit, a bomb ahead) */
+  halt: boolean;
   mode: 'idle' | 'walk' | 'reach' | 'guard' | 'intercept' | 'brace' | 'carry' | 'sleep';
   /** level plan (design §8) driving the walk/reach targets; 'toy' on the blank page */
-  plan: 'toy' | 'guard' | 'intercept' | 'brace' | 'hug' | 'carry' | 'escort' | 'score' | 'sumo';
+  plan: 'toy' | 'guard' | 'intercept' | 'brace' | 'hug' | 'carry' | 'escort' | 'score' | 'sumo' | 'walk' | 'bridge';
   /** carry: the hands go for Little Guy himself */
   reachGuy: boolean;
   /** carry: spring legs jump now (a wall, ledge or gap ahead, or the goal above) */
@@ -138,7 +194,19 @@ export interface Creature {
   lumps: Lump[];
   springs: Spring[];
   limbs: Limb[];
-  head: { kind: 'loop' | 'point'; loop: number; point: number; r: number };
+  /** where the face sits: a closed area, a single loop, a scribble or (nothing else) a line's end */
+  head: { kind: 'room' | 'loop' | 'lump' | 'point'; loop: number; point: number; r: number; ids: number[] };
+  rooms: RoomPart[];
+  /** index in rooms of the head read at birth, -1 none */
+  headRoom: number;
+  marks: MarkPart[];
+  drawn: DrawnFace | null;
+  /** taped-on parts: a joint made after birth */
+  tapes: { c: number; color: number }[];
+  /** who it is, from how it was drawn: in a hurry, slowly, huge, in heavy scribbles */
+  temper: 'sweet' | 'jumpy' | 'proud' | 'sleepy' | 'grumpy';
+  /** crayon it was drawn with (render only) */
+  color: number;
   kind: Kind;
   /** How this body plan moves (from geometry only): legs walk, many legs scurry,
    *  spring legs hop, a legless loop rolls, a legless line inches. */
@@ -162,6 +230,20 @@ export interface Creature {
   skins: number[];
   /** original strokes (for Hall, ghosts, grafting) */
   strokes: { x: number; y: number }[][];
+  /** the walk: in a leap until this time, carried forward at vx */
+  leapUntil: number;
+  leapVx: number;
+  /** the walk: legless bodies bounce; when the next bounce may start */
+  bounceAt: number;
+  bounceV: number;
+  /** the walk: how fast it really goes (smoothed px/s), how hard it tries on top, s it has been stalled */
+  pace: number;
+  push: number;
+  stallT: number;
+  /** the walk: it lies across something as a bridge (land.ts deck) */
+  bridge: { x0: number; x1: number; home: Float64Array; since: number; usedAt: number } | null;
+  /** the walk: it was drawn facing the other way and is shown turning around as it wakes */
+  turned: boolean;
   isPiece: boolean;
   grownFrom: number; // creature id this piece came from, -1
   announce: string | null; // "Kevin grew an arm!"
@@ -184,6 +266,7 @@ export function newFace(seed: number): Face {
     dizzy: 0,
     hurt: 0,
     strain: 0,
+    fear: 0,
     upsideT: 0,
     side: 0,
   };
@@ -191,6 +274,7 @@ export function newFace(seed: number): Face {
 
 export function newBrain(): Brain {
   return {
+    halt: false,
     mode: 'idle',
     plan: 'toy',
     reachGuy: false,
