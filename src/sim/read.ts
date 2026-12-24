@@ -5,6 +5,7 @@
 //   - and where the face is, with the eyes and mouth the player drew.
 // Geometry only, and deterministic: an integer raster, no clock, no randomness.
 import { READ } from '../tuning';
+import * as F from './fmath';
 import { Pt, bounds, centroidOf, pathLength, pointInPoly, rdp, resample } from './geom';
 
 export interface Room {
@@ -147,6 +148,9 @@ export function readDrawing(strokes: readonly (readonly Pt[])[]): Group[] {
       const inside = inner.x0 >= outer.x0 && inner.x1 <= outer.x1 && inner.y0 >= outer.y0 && inner.y1 <= outer.y1;
       if (inside || minGap2(A, B, reach * reach) <= reach * reach) sets.join(a, b);
     }
+  // a face without a circle hangs together however far its eyes float
+  const every = S.map((_, i) => i);
+  if (smileOf(S, every) >= 0) for (let i = 1; i < n; i++) sets.join(0, i);
   const byRoot = new Map<number, number[]>();
   for (let i = 0; i < n; i++) {
     const r = sets.find(i);
@@ -530,7 +534,9 @@ function readGroup(S: Info[], ids: number[]): Group {
   }
   body.sort((a, b) => a - b);
   // outlines that never quite close (a head like a "C", a dog drawn in one breath)
+  bareFace(S, ids, body, marks, rooms);
   looseRooms(S, ids, body, marks, rooms, maxSize);
+  bridgedRooms(G, S, ids, body, marks, rooms);
   marks.sort((a, b) => a.stroke - b.stroke);
   const face = findFace(S, rooms, marks, body);
   return { body, marks, rooms, face };
@@ -572,6 +578,206 @@ function looseRooms(S: Info[], ids: number[], body: number[], marks: { stroke: n
       if (j === i || S[j].size > 0.5 * B.size) continue;
       const at = body.indexOf(j);
       if (at < 0 || !S[j].pts.every((p) => pointInPoly(p.x, p.y, poly))) continue;
+      body.splice(at, 1);
+      marks.push({ stroke: j, room: k });
+    }
+  }
+}
+
+/** Two dots over a smile and no circle around them: which stroke is the smile, or -1. */
+function smileOf(S: Info[], ids: readonly number[]): number {
+  if (ids.length < 3 || ids.length > 7) return -1;
+  const smile = ids.reduce((a, b) => (S[b].x1 - S[b].x0 > S[a].x1 - S[a].x0 ? b : a));
+  const B = S[smile],
+    p = B.pts,
+    wide = B.x1 - B.x0;
+  const [l, r] = p[0].x < p[p.length - 1].x ? [p[0], p[p.length - 1]] : [p[p.length - 1], p[0]];
+  if (r.x - l.x < 0.7 * wide || B.y1 - Math.max(l.y, r.y) < 0.14 * wide || B.len > 2.4 * wide) return -1;
+  let x0 = Infinity,
+    x1 = -Infinity;
+  for (const i of ids) {
+    if (i === smile) continue;
+    const e = S[i],
+      x = (e.x0 + e.x1) / 2,
+      y = (e.y0 + e.y1) / 2;
+    if (e.size > 0.36 * wide || x < B.x0 - 0.1 * wide || x > B.x1 + 0.1 * wide || y > B.y1 - 0.2 * wide || y < B.y0 - 1.2 * wide) return -1;
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+  }
+  const mid = ((x0 + x1) / 2 - B.x0) / wide;
+  return x1 - x0 > 0.12 * wide && mid > 0.25 && mid < 0.75 ? smile : -1;
+}
+
+/** That smile becomes the chin, and the rest of the head arches over the eyes. */
+function bareFace(S: Info[], ids: number[], body: number[], marks: { stroke: number; room: number }[], rooms: Room[]) {
+  const smile = smileOf(S, ids);
+  if (smile < 0) return;
+  const p = S[smile].pts,
+    wide = S[smile].x1 - S[smile].x0;
+  const left = p[0].x < p[p.length - 1].x ? p[0] : p[p.length - 1],
+    right = left === p[0] ? p[p.length - 1] : p[0];
+  const rest = ids.filter((i) => i !== smile);
+  let top = Infinity;
+  for (const i of rest) top = Math.min(top, S[i].y0);
+  const chin = left === p[0] ? p : p.slice().reverse();
+  const poly = chin.filter((_, k) => k % 2 === 0 || k === chin.length - 1).map((q) => ({ x: q.x, y: q.y }));
+  const up = Math.max(0.35 * wide, Math.min(left.y, right.y) - top + 0.16 * wide);
+  const cx = (left.x + right.x) / 2,
+    rx = (right.x - left.x) / 2;
+  for (let k = 1; k < 14; k++) {
+    const a = (k / 14) * Math.PI;
+    // a little squarer than an ellipse, so that eyes near the sides stay inside
+    const c = F.cos(a),
+      s = F.sin(a);
+    const t = k / 14;
+    poly.push({ x: cx + rx * 1.06 * Math.sign(c) * Math.sqrt(Math.sqrt(Math.abs(c)) * Math.abs(c)), y: right.y + (left.y - right.y) * t - up * Math.sqrt(s) });
+  }
+  let a2 = 0,
+    x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  poly.forEach((q, k) => {
+    const n = poly[(k + 1) % poly.length];
+    a2 += q.x * n.y - n.x * q.y;
+    x0 = Math.min(x0, q.x);
+    y0 = Math.min(y0, q.y);
+    x1 = Math.max(x1, q.x);
+    y1 = Math.max(y1, q.y);
+  });
+  const c = centroidOf(poly);
+  rooms.length = 0;
+  rooms.push({ poly, area: Math.abs(a2) / 2, fx: c.x, fy: c.y, fr: 0.4 * Math.min(x1 - x0, y1 - y0), cx: c.x, cy: c.y, x0, y0, x1, y1 });
+  body.splice(0, body.length, smile);
+  marks.length = 0;
+  for (const i of rest) {
+    if (pointInPoly((S[i].x0 + S[i].x1) / 2, (S[i].y0 + S[i].y1) / 2, poly)) marks.push({ stroke: i, room: 0 });
+    else body.push(i);
+  }
+}
+
+/**
+ * An outline in several strokes with one side left open (an elephant's body that stops short of
+ * its head, a face with no top): close it with one straight line between two stroke ends. Legs
+ * and arches stay open: a big opening that faces down is a way through, not a missing line.
+ */
+function bridgedRooms(G: Grid, S: Info[], ids: number[], body: number[], marks: { stroke: number; room: number }[], rooms: Room[]) {
+  const { w, h, cell } = G;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const i of ids) {
+    x0 = Math.min(x0, S[i].x0);
+    y0 = Math.min(y0, S[i].y0);
+    x1 = Math.max(x1, S[i].x1);
+    y1 = Math.max(y1, S[i].y1);
+  }
+  const box = (x1 - x0) * (y1 - y0),
+    size = Math.max(x1 - x0, y1 - y0);
+  let ink = 0;
+  for (const i of body) ink += S[i].len;
+  const walls = G.walls(S, body);
+  const D = G.dist(walls);
+  for (let round = 0; round < READ.bridges; round++) {
+    let filled = 0;
+    for (const r of rooms) filled += r.area;
+    if (filled > READ.bridgeFull * box) return;
+    const taken = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const px = G.x0 + (x + 0.5) * cell,
+          py = G.y0 + (y + 0.5) * cell;
+        if (rooms.some((r) => px > r.x0 && px < r.x1 && py > r.y0 && py < r.y1 && pointInPoly(px, py, r.poly))) taken[y * w + x] = 1;
+      }
+    const ends: Pt[] = [];
+    for (const i of body) if (!S[i].closed) ends.push(S[i].pts[0], S[i].pts[S[i].pts.length - 1]);
+    const tries: { a: Pt; b: Pt; d: number }[] = [];
+    for (let i = 0; i < ends.length; i++)
+      for (let j = i + 1; j < ends.length; j++) {
+        const d = Math.sqrt(sq(ends[i].x - ends[j].x) + sq(ends[i].y - ends[j].y));
+        if (d > 2 * cell && d < READ.bridgeMax * size && d < 0.3 * ink) tries.push({ a: ends[i], b: ends[j], d });
+      }
+    tries.sort((p, q) => p.d - q.d);
+    let best: Room | null = null,
+      score = 0;
+    for (const t of tries.slice(0, READ.bridgeTries)) {
+      const line = new Uint8Array(w * h);
+      const m = Math.ceil((t.d / cell) * 2);
+      for (let q = 0; q <= m; q++) line[G.cy(t.a.y + ((t.b.y - t.a.y) * q) / m) * w + G.cx(t.a.x + ((t.b.x - t.a.x) * q) / m)] = 1;
+      const L = G.dist(line);
+      const { lab, size: count, border } = G.label((i) => D[i] > READ.bridgeGap && L[i] > 1 && !taken[i]);
+      for (let id = 1; id < count.length; id++) {
+        if (border[id] || count[id] * cell * cell < READ.bridgeArea * box) continue;
+        const inRoom = new Uint8Array(w * h);
+        let front: number[] = [];
+        for (let i = 0; i < lab.length; i++) if (lab[i] === id) (inRoom[i] = 1), front.push(i);
+        for (let k = 0; k < Math.ceil(READ.bridgeGap); k++) {
+          const nx: number[] = [];
+          for (const i of front)
+            for (const j of [i - 1, i + 1, i - w, i + w]) if (!inRoom[j] && !walls[j] && !line[j] && !taken[j]) (inRoom[j] = 1), nx.push(j);
+          front = nx;
+        }
+        let edge = 0,
+          open = 0,
+          down = 0,
+          area = 0,
+          sx = 0,
+          sy = 0;
+        for (let i = 0; i < inRoom.length; i++) {
+          if (!inRoom[i]) continue;
+          area++;
+          sx += i % w;
+          sy += (i - (i % w)) / w;
+          for (const j of [i - 1, i + 1, i - w, i + w])
+            if (!inRoom[j]) {
+              edge++;
+              if (walls[j] || taken[j] || D[j] <= 1.5) continue;
+              open++;
+              if (j === i + w) down++;
+              else if (j === i - w) down--;
+            }
+        }
+        const f = open / edge;
+        if (f > (down > 0.35 * open ? READ.bridgeDown : READ.bridgeOpen)) continue;
+        const v = area * (1 - 2 * f);
+        if (v <= score) continue;
+        const poly = contour(G, inRoom);
+        if (poly.length < 4) continue;
+        let a = w,
+          b = h,
+          c = 0,
+          d = 0;
+        for (let i = 0; i < inRoom.length; i++)
+          if (inRoom[i]) {
+            const x = i % w,
+              y = (i - x) / w;
+            a = Math.min(a, x);
+            b = Math.min(b, y);
+            c = Math.max(c, x);
+            d = Math.max(d, y);
+          }
+        score = v;
+        best = {
+          ...roomiest(G, inRoom, b, d),
+          poly,
+          area: area * cell * cell,
+          cx: G.x0 + (sx / area + 0.5) * cell,
+          cy: G.y0 + (sy / area + 0.5) * cell,
+          x0: G.x0 + a * cell,
+          y0: G.y0 + b * cell,
+          x1: G.x0 + (c + 1) * cell,
+          y1: G.y0 + (d + 1) * cell,
+        };
+      }
+    }
+    if (!best) return;
+    const k = rooms.length,
+      { poly } = best;
+    rooms.push(best);
+    for (const j of ids) {
+      const at = body.indexOf(j);
+      if (at < 0 || S[j].size > 0.5 * size || !S[j].pts.every((p) => pointInPoly(p.x, p.y, poly))) continue;
       body.splice(at, 1);
       marks.push({ stroke: j, room: k });
     }

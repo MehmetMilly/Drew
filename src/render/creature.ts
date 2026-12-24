@@ -201,19 +201,39 @@ export class CreaturePainter {
   // ------------------------------------------------------------------- drawing
 
   /** Outline points of a colour patch, now. */
+  /** Where corner `k` of a coloured area is now. */
+  private corner(r: RoomPart, k: number, a: number): [number, number] {
+    const i = r.pa[k],
+      j = r.pb[k];
+    const ax = this.px(i, a),
+      ay = this.py(i, a);
+    const dx = this.px(j, a) - ax,
+      dy = this.py(j, a) - ay;
+    const L = Math.hypot(dx, dy) || 1;
+    return [ax + dx * r.t[k] - (dy / L) * r.off[k], ay + dy * r.t[k] + (dx / L) * r.off[k]];
+  }
+
+  /** The box around everything painted: ink, and colour that reaches past it. */
+  extent(cr: Creature): { x0: number; y0: number; x1: number; y1: number } {
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    const add = (x: number, y: number) => {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    };
+    for (const i of cr.ids) add(this.px(i, 1), this.py(i, 1));
+    for (const r of cr.rooms) for (let k = 0; k < r.n; k++) add(...this.corner(r, k, 1));
+    return { x0, y0, x1, y1 };
+  }
+
   private roomPath(g: Ctx, r: RoomPart, a: number) {
     const n = r.n;
     if (n < 3) return;
-    const at = (k: number): [number, number] => {
-      const i = r.pa[k],
-        j = r.pb[k];
-      const ax = this.px(i, a),
-        ay = this.py(i, a);
-      const dx = this.px(j, a) - ax,
-        dy = this.py(j, a) - ay;
-      const L = Math.hypot(dx, dy) || 1;
-      return [ax + dx * r.t[k] - (dy / L) * r.off[k], ay + dy * r.t[k] + (dx / L) * r.off[k]];
-    };
+    const at = (k: number) => this.corner(r, k, a);
     let [px, py] = at(n - 1);
     let [x, y] = at(0);
     g.moveTo((px + x) / 2, (py + y) / 2);

@@ -30,8 +30,10 @@ export function portrait(key: string, s: Subject, size: number, mood: Mood = 'ha
       x1 = -Infinity,
       y0 = Infinity,
       y1 = -Infinity;
-    for (const cr of made)
-      for (const i of cr.ids) (x0 = Math.min(x0, w.P.x[i])), (x1 = Math.max(x1, w.P.x[i])), (y0 = Math.min(y0, w.P.y[i])), (y1 = Math.max(y1, w.P.y[i]));
+    for (const cr of made) {
+      const b = painter!.extent(cr);
+      (x0 = Math.min(x0, b.x0)), (x1 = Math.max(x1, b.x1)), (y0 = Math.min(y0, b.y0)), (y1 = Math.max(y1, b.y1));
+    }
     const pad = 16;
     const k = Math.min(most, size / (x1 - x0 + pad * 2), size / (y1 - y0 + pad * 2));
     g.setTransform(k * dpr, 0, 0, k * dpr, (size / 2 - ((x0 + x1) / 2) * k) * dpr, (size - (y1 + pad * 0.7) * k) * dpr);
