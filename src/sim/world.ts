@@ -17,6 +17,7 @@ import { preHazards, postHazards, asleep, attacking } from './hazards';
 import { actuateGuy, GUY_OWNER, type Guy } from './littleguy';
 import { levelStep, spikeCut, type LevelRun } from './level';
 import { Land } from './land';
+import type { HomeRun } from './home';
 import { bridgeOver, spansHurdle, walkStep, type WalkRun } from './walk';
 import { damageMotion, damageStep } from './damage';
 import { windForces, waterForces, swingPlanks, collidePlanks, stepProps, stepWater, floatRafts, collideRafts, tentacles, type PropState } from './props';
@@ -148,6 +149,8 @@ export class World {
   /** the Long Walk: endless ground (land.ts) and the run itself (walk.ts) */
   land: Land | null = null;
   walk: WalkRun | null = null;
+  /** Home (home.ts): the same ground and bodies, nobody going anywhere */
+  home: HomeRun | null = null;
   /** solid page edges (the walk has none) */
   x0 = 0;
   x1: number = WORLD.W;
@@ -1265,6 +1268,7 @@ export class World {
   // ------------------------------------------------------------------ tearing
 
   private checkTears() {
+    if (this.home) return; // nobody gets hurt at home
     const P = this.P,
       C = this.C;
     // a body turning round is pure intent, and intent never tears (it settles after)

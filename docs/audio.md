@@ -8,57 +8,56 @@
 
 ```
 Master (limiter)
-├── Music      (layered; low-pass + duck controls)
+├── Music      (walk score, band; low-pass + duck controls; one shared wooden room)
 ├── Pencil     (its own bus; never ducked)
 ├── SFX
-│   ├── Creatures (voices, efforts)
-│   ├── World     (impacts, hazards, water, fire)
-│   └── UI        (taps, stamps, page turns)
-└── Ambience   (room tone, per-chapter beds)
+│   ├── Creatures (voices)
+│   ├── World     (impacts, hazards, water)
+│   └── UI        (taps, stings, the birth)
+└── Ambience   (place beds and calls)
 ```
 
-- **Ducking**: big impacts (explosion, poof, win stamp) duck Music and Ambience by about 8 dB, with an 80 ms attack and 500 ms release. Slow time puts a low-pass on Music (20 kHz down to 700 Hz over 150 ms) plus −10 dB; birth reverses it over 200 ms.
-- **Variation**: every frequent sound has a pool of 3–5 variants, picks one at random without immediate repeats, and gets ±6% pitch and ±1.5 dB jitter.
-- **Voice limits**: at most 4 simultaneous voices of the same sound, and at most 3 creature voices talking at once. The newest steals from the quietest.
-- **Unlock**: create the audio context on the first user gesture (the title-screen tap) and handle resume after the app has been backgrounded.
+- **Drawing**: while the pen is down Music gets a low-pass (20 kHz down to 700 Hz) and −10 dB. It lifts the moment the ink dries, even though time stays slow for the birth. World and voices drop in pitch and brightness with the time scale.
+- **Ducking**: big hits (boom, shatter, a stamp that lands on somebody, Little Guy's end) duck Music and Ambience by 5–10 dB, 80 ms attack, 500 ms release.
+- **Variation**: pools never repeat a take twice running and get about ±5% pitch and ±1.2 dB. Voices take turns between two or three shapes per mood.
+- **Limits**: 3 voices talking, 3 of the same one-shot, 44 sampled notes at once.
+- **Pan**: world x against the middle of the view, which follows Little Guy. Anything more than a screen and a half away is silent.
+- **Unlock**: the audio context is made on the first touch, resumed on every later one, and suspended by `sound.hush()`.
+- **Settings**: the mixer owns none. `sound.volumes(sfx, music)` sets them for the walk; the classic page pushes its own from the old save. `TRIMS` in `sound.ts` holds the walk's different balance.
 
-## 3. Sound list
+## 3. Sound list (the walk)
 
-The **Source** column is the first choice; any row can fall back to synthesis.
+"Rec" is a recording from the kit (§6). Every Rec sound that matters has a synthesised stand-in until its file has arrived.
 
-| Event | Character | Source |
+| Moment | What you hear | Made of |
 |---|---|---|
-| Pencil drawing | dry graphite scratch; grain density follows pen speed, brightness follows pressure | synth: band-passed noise with granular amplitude jitter driven by speed; swap for a CC0 recording if one is found |
-| Pencil lift | tiny tick | synth |
-| Ink drying | soft rising shimmer, synced to the gloss sweep | synth |
-| Birth | a soft paper "pop" plus a double-blink tick plus the creature's first gasp | Kenney Interface/Impact + voice |
-| Nameplate slap | a sticker thwap | Kenney Impact |
-| Creature voices | gibberish babble, one syllable per action ("hup!", "nnngh", "wah!") | synth voice (section 4) |
-| Footsteps | soft pencil taps, pitch by creature size | synth |
-| Grab / throw | rubbery grip squeak / whoosh | Kenney Impact + synth whoosh |
-| Spring compress / release | coiled creak, then a cartoon *boing* | synth (pitch-bent sine with vibrato) |
-| Punch connect | cardboard bonk | Kenney Impact |
-| Lump impact | heavy thud plus paper crumple | Kenney Impact |
-| Limb snap | pencil-lead snap, then a tiny "!" bloop | synth snap (short filtered click) |
-| Bomb fuse / explosion | sputter / boom with a scribble rasp | Kenney Impact + synth noise burst |
-| Boulder roll | low rumble with grit | synth |
-| Crusher grind | stone scrape that rises with strain | synth |
-| Ninja | "hyah!" and a leap whoosh | synth voice |
-| Water / splash | gentle sloshes and plops | Kenney or OpenGameArt CC0 |
-| Fire | crackle bed | synth |
-| Scissors | snip-snip | synth |
-| Eraser (smudgers, boss) | rubbery squeak | synth |
-| Little Guy | tiny "aaa!", "yay!", "hm?" | synth voice, high pitch |
-| Countdown tick | woodblock, rising on the last three | synth |
-| Win | rubber stamp slam, then a 2-second kazoo-and-ukulele sting | Kenney Impact + Music Jingles, or synth |
-| Fail | soft sad-trombone "wah-wah" (short, not mocking) | synth or Music Jingles |
-| UI tap / page turn | pencil tick / paper page flip | Kenney Interface + synth |
+| Pencil | dry graphite scratch; grain follows speed | synth |
+| **Ink dries** | juicy wet bloom, a round pop tuned to the chord, a glockenspiel run in the key of the music, a double blink, then the creature's first word going up. The first birth of a walk also starts the tune | Rec + synth + score |
+| Graft | sticker slap, short run, happy voice | Rec + synth |
+| Limb off / piece wakes | lead snap, paper rip / bloop and "waah" | synth + Rec |
+| Feet, bounces, landings | pencil taps by body size, a soft drum under big ones; rubber notes for the legless; thud | synth + Rec |
+| Leap, board, bail | boing or whoosh and "hup"; Little Guy squeaks, or shrieks | synth |
+| Bridge / let go | slap and creak, straining voice / creak and relief | Rec + synth |
+| Stuck | one ukulele note that waits, Little Guy's "hm?" | Rec + synth |
+| Bomb | toy plane, fuse hiss, round boom with paper in it | Rec + synth |
+| Paper ball | crumple, crinkly rolling loop by speed, crunch; bursting apart is the loudest and proudest | Rec + synth |
+| Scissors | shing, whirr, snip, "ow"; jammed: clunk and a boast | Rec + synth |
+| Stamp | slam and a low drum; quieter when it hits nobody | Rec |
+| Eraser | three tuba notes when it wakes, then a scrubbing loop that grows and speeds up with `danger`; nibbles as it eats | Rec + synth |
+| Smudger, spikes | squish, "shk" | synth |
+| Rescue | sticks clatter, a run, a crowd of tiny doodles cheering | Rec + score |
+| Ink bottle / crayon | cork and slosh / two notes that climb with each pickup in a row | Rec |
+| Wind, ponds | gust and water loops by distance | Rec |
+| Losing | the band falls down the stairs, wah wah waaah, a balloon gives up, then two bright notes that ask "again?". A record swaps those for a fanfare and a cheer | Rec + score |
+| UI | crayon tap, lower tap, page flip, cork and cheer (unlock), sticker slap, two low frowning notes (nope), a ukulele note in key (pluck) | Rec |
+
+The classic page keeps its own list in `src/audio/sfx.ts` and `watch.ts`.
 
 ## 4. The doodle voice (synthesised, unique per creature)
 
 Each creature gets a small formant voice:
 
-- **Source**: a sawtooth or pulse wave through two band-pass formant filters, gliding between vowel pairs (a/o/e/u/i) on syllables of 60–120 ms.
+- **Source**: a softened saw (a triangle for the tiny) through a chest low-pass and three band-pass formants, gliding between vowel pairs (a/o/e/u/i) on syllables of 60–120 ms. A mumbled consonant (b, d, g, w, y, m, or breath) starts each one. Nothing above 5.2 kHz: never harsh.
 - **Pitch** comes from size: tiny creatures around 520 Hz, giants around 90 Hz.
 - **Timbre** comes from kind:
   - Springy gets vibrato.
@@ -66,58 +65,58 @@ Each creature gets a small formant voice:
   - Floaty is breathy (more noise).
   - Worm is nasal (narrow formants).
 - **Syllables** come from a seeded per-creature sequence, so each creature sounds like itself across replays.
-- **When it talks**: at birth (2 syllables), at mode changes (1), when straining (a held "nnngh"), when severed ("wah!"), and on a win (a happy trill). A creature that talks constantly becomes noise, so leave gaps.
+- **Moods** (`sound.voice`): the pitch contour carries the feeling, the vowels stay the creature's own.
+  - happy: giggle, "weee!", or a rising word. ow: a yelp that drops, or two.
+  - effort: "hup", or a strained "mmneh". wah: a wobbling wail that runs out of breath.
+  - boast: "ta-daaa". sleepy: a long yawn and a mumble.
+- **When it talks**: a gasp and its two-syllable name at birth, then on events with a gap per mood. A creature that talks constantly becomes noise.
+- **Little Guy** has the same engine an octave up: ooh, hm?, eek, whee, phew, yay, squeak, aaa.
 
 ## 5. Music
 
-**Style**: small and playful, like a picture book. Pizzicato strings, ukulele, upright bass, glockenspiel, a whistle or kazoo lead, brushed snare. Major keys, 90–120 BPM. Chapter 5 gets a slightly mischievous minor-key variant. The Big Eraser fight gets a march.
+**Style**: small and playful, like a picture book. All tunes are original, written as data in `src/audio/songs.ts` and played live by a step sequencer on recorded instruments. No loops are shipped, so there is no seam, tempo and players can change at any time, and pickups can be tuned to the chord that is sounding.
 
-**Adaptive structure**: each piece has two layers that loop in sync.
+**The walk** (`src/audio/score.ts`) has one 32-bar theme, "The Long Walk" (form ABCB), and seven bands to play it:
 
-- **Calm** plays in menus, in the Read phase and after a win.
-- **Action** adds percussion and a bass line when the action starts, for SAVE countdowns and threats.
-- **Slow time** filters both layers (section 2).
-- **The last 3 seconds of a countdown** add a ticking ostinato.
+| Place | Key, bpm | Tune | Around it |
+|---|---|---|---|
+| Meadow | C, 112 | whistling, then ocarina, clarinet | pizzicato, ukulele, upright bass, brushes |
+| Seaside | F, 108 | harmonica, marimba | ukulele, bongos, shaker |
+| Woods | G, 104 swung | clarinet, bassoon, ocarina | marimba, log drums, woodblock |
+| Night | E♭, 92 | vibraphone, low ocarina, clarinet | thumb piano, triangle |
+| Snow | D, 116 | glockenspiel, pizzicato | sleigh bells, thumb piano |
+| Volcano | C minor, 118 | bassoon, clarinet, harmonica | tuba, toms, cowbell |
+| Space | E lydian, 104 | theremin, vibraphone | vibraphone and thumb piano patterns, claps |
 
-When stock tracks have no stems, approximate the layers by crossfading two tracks in the same key and tempo, or by filtering one track (a high-passed calm version and the full action version).
+- Before the first birth the band walks on the spot (four bars, no tune). The tune enters on the next bar after a creature is born. The drums enter when the Eraser wakes.
+- Places change on a bar line; the old notes ring over the new ones.
+- Every second time round the last verse drops the tune for four bars, so it does not nag.
+- **Danger** fades in a tiptoeing bass, toms, a ticking woodblock and a high shiver, thins the tune, and pushes the tempo up to 9%.
+- **Home** plays it at 76 bpm on thumb piano, vibraphone and ukulele, with a yawn now and then. **Duel** is a march in D.
 
-**Needed** (about 6 pieces): title/menu, Chapters 1–2 (bright), Chapters 3–4 (warm), Chapter 5 (mischief), boss march, Sumo (comic brass/percussion), plus win and fail stings.
+**The Band** (`src/walk/bandsound.ts`): the doodles are the instruments. Four songs: Parade of the Short (G, 126), Moon Soup (a waltz in F, 126), The Sandwich Job (A minor, 116, swung), and the theme.
 
-## 6. Sourcing and licences (download directly; keep it shippable)
+- Roles are dealt again whenever somebody is tapped or the middle section begins: tune, a line under it, answers in the gaps, long notes, bass, off-beats, strum, arpeggio, pads, twang, three kinds of drums. Two of the same part get different roles.
+- One doodle alone plays the tune and fills its own holes. Four or more shout "hey!" at the end of a verse. The last chorus goes up a tone every third time round.
+- Everyone is a little late and a little out of tune, always by the same amount: up to 26 ms and 8 cents.
+- `onNote` fires within a frame of the sound.
 
-Download from the web yourself. Licences were checked in October 2026; re-check each file's page when you download it.
+## 6. Files, sources and licences
 
-- **Kenney audio packs** (Impact Sounds, Interface Sounds, UI Audio, Music Jingles; kenney.nl): CC0, no attribution. First choice for impacts, UI and stings.
-- **OpenGameArt**: per-item licences. Accept CC0, CC-BY and OGA-BY; skip GPL and anything non-commercial. A good source for playful music loops and water sounds.
-- **Incompetech (Kevin MacLeod)**: CC-BY 4.0, direct downloads. The full credit line goes in `CREDITS.md` and the in-game credits. A good source for picture-book style music.
-- **Pixabay Music and Freesound**: usable when a direct download works. For Pixabay, files can't be redistributed on their own. For Freesound, accept only CC0 or CC-BY.
-
-**Rules:**
-
-- Record every shipped file in `CREDITS.md` with its URL, author, licence and any changes made.
-- Store sound effects as `.ogg` with a `.mp3` fallback. Trim loops at zero crossings, with no leading or trailing silence.
-- Normalise everything to the mix targets below.
-- Choose music by listening criteria, not titles:
-  - tempo in range
-  - matching key between calm and action layers
-  - no vocals
-  - nothing that grates on the tenth loop
-- If a source blocks downloads, move to the next source.
-- The synthesised sounds in §3 (pencil, voices, boing, snaps) stay synthesised by design; they react to gameplay in ways recordings can't.
+- **Kit**: `public/audio/walk/`, one sprite per instrument or pool as `.ogg` (Opus) with an `.mp3` fallback; the map is `src/audio/kit.json`. Built by `npx tsx tools/audio-build.mts <raw dir> fetch`, which trims, levels and folds loops, and measures the true pitch of every take. Do not edit the output by hand.
+- **Instruments and percussion**: Versilian Studios' VCSL and VSCO 2 CE, CC0.
+- **One-shots and beds**: ElevenLabs sound effects, prompts in `CREDITS.md`. The raw files are not in the repo.
+- **Classic page**: the Kenney CC0 one-shots in `public/audio/`. The walk layers a few of them too.
+- **Load order**: bloom, taps, flip and slap first; then the core band; the other one-shots; then the rest. A place's own instruments load when it is first needed, and the old band plays on until they are here.
+- Record every new file in `CREDITS.md` with its source, licence and changes. Total for the walk stays under 4 MB.
+- The pencil, voices, whistle, kazoo, jaw harp, choir and theremin stay synthesised (`src/audio/toys.ts`): they bend with the game in ways recordings cannot.
 
 ## 7. Mix targets
 
-- **Loudness** (integrated, measured over a typical level): music around −20 LUFS, SFX peaks about 6 dB above the music.
-- **Pencil**: the loudest element while drawing.
-- **Voices**: sit above the world sound effects.
-- **Ambience**: barely noticeable, so you only notice it when it stops.
-- **Device check**: verify on phone speakers, where very low frequencies vanish. Give every low impact an upper-mid component so it still reads.
-
-## 8. Implementation status (2026-10-04)
-
-Code lives in `src/audio/`: `mixer.ts` (buses, ducking, slow time), `samples.ts` (pools with variation and voice limits), `synth.ts` (one-shots and loops), `voice.ts` (doodle voices), `music.ts` (adaptive loop), `sfx.ts` (event router and per-frame layer), `pencil.ts` (pencil, unlock). Shipped files and licences: `CREDITS.md`.
-
-- Music is a procedural placeholder in the style of §5; stock tracks are still to be chosen (see `music.ts` header).
-- Chapters 2-5 and modes (2026-10-04) are all synthesised: `synth-more.ts` holds the sounds, `sfx.ts` maps sim events to them, `watch.ts` reads world state each frame for what has no event (ball and duck bounces, see-saw clunks, bridge and raft creaks, water entry and paddling, tentacle rising, wind and fan, floor fire, scissors, the Eraser's rub and sharpener, the Sumo bully, the Sumo taiko when both sides wake). `pencil.ts` has one scratch timbre per Pencil Case pencil.
-- Not built: the spring creak before a boing (no event), a sound for Little Guy boarding a creature, footsteps for smudgers.
-- Hooks for the shell: `sfxUi('tap' | 'back' | 'page')`, `sfxCountdown(n)` (also used by the pass-and-play draw timer), `sfxFail()` in `sfx.ts`. `pencilTick()` unlocks audio on the first press.
+- **Loudness** (integrated, over a whole walk): music about −20 LUFS; everything together about −16. The loudest world moments sit about 6 dB over the music.
+- **Pencil**: the loudest element while drawing. **Voices** sit above the world. **Ambience** is barely noticed.
+- **Phones**: the music desk cuts below 130 Hz. Judge balance by the "on a phone" figure, which drops everything under 300 Hz, and give every low hit something in the middle.
+- **Tools**:
+  - `npx tsx tools/audio-render.mts <out dir> [jobs]` runs the real engine offline: places, bands, single sounds, or whole walks with a robot at the pen. It writes WAVs and reports loudness per bus, peaks, tuning, wrong-note rubs, timing and cost.
+  - `npx tsx tools/audio-smoke.mts` checks it live: before the first touch, without audio, hidden and back, and the classic page.
+  - `npm run mix` measures the classic page.

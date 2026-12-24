@@ -41,6 +41,8 @@ interface Look {
   /** colour patches it had last frame: losing one spills it */
   rooms: number;
   hv: HeadView;
+  /** plasters: stuck to particle i, turned like the line from i to j */
+  plasters: { i: number; j: number; turn: number }[];
 }
 
 export interface Spill {
@@ -67,8 +69,19 @@ export class CreaturePainter {
 
   look(cr: Creature): Look {
     let l = this.looks.get(cr);
-    if (!l) this.looks.set(cr, (l = { rig: new FaceRig(), rooms: 0, hv: { hx: 0, hy: 0, angle: 0, r: 20, er: 9 } }));
+    if (!l) this.looks.set(cr, (l = { rig: new FaceRig(), rooms: 0, hv: { hx: 0, hy: 0, angle: 0, r: 20, er: 9 }, plasters: [] }));
     return l;
+  }
+
+  /** Old wounds: a plaster on the nearest bit of line to each spot (world px, as it stands now). */
+  patch(cr: Creature, spots: { x: number; y: number }[]) {
+    const P = this.w.P;
+    const L = this.look(cr);
+    for (const s of spots) {
+      const near = cr.ids.slice().sort((a, b) => (P.x[a] - s.x) ** 2 + (P.y[a] - s.y) ** 2 - (P.x[b] - s.x) ** 2 - (P.y[b] - s.y) ** 2);
+      if (near.length < 2 || L.plasters.some((q) => q.i === near[0])) continue;
+      L.plasters.push({ i: near[0], j: near[1], turn: 0.5 * hashNoise(near[0], 6) + (L.plasters.length % 2 ? 0.7 : -0.7) });
+    }
   }
 
   px(i: number, a: number) {
@@ -368,6 +381,16 @@ export class CreaturePainter {
     }
     this.drawMarks(g, cr, a, o.frame, L.rig, age);
     this.drawTapes(g, cr, a);
+    for (const q of L.plasters) {
+      if (w.P.owner[q.i] !== cr.id || w.P.owner[q.j] !== cr.id) continue;
+      const x = this.px(q.i, a),
+        y = this.py(q.i, a);
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.atan2(this.py(q.j, a) - y, this.px(q.j, a) - x) + q.turn);
+      plaster(g);
+      g.restore();
+    }
 
     // ---- face
     const hv = this.headView(cr, a);
@@ -558,6 +581,25 @@ function pair(er: number): EyeView[] {
 export function restMood(cr: Creature): Mood {
   const t = cr.temper;
   return t === 'proud' ? 'proud' : t === 'sleepy' ? 'sleepy' : t === 'jumpy' ? 'worried' : t === 'grumpy' ? 'determined' : 'calm';
+}
+
+/** A sticking plaster. */
+export function plaster(g: Ctx) {
+  g.fillStyle = 'rgba(60,45,30,.2)';
+  g.beginPath();
+  g.roundRect(-13, -4, 28, 12, 6);
+  g.fill();
+  g.fillStyle = '#F6CFA6';
+  g.strokeStyle = '#B98A5E';
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.roundRect(-14, -6, 28, 12, 6);
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#FBE6CF';
+  g.fillRect(-5, -5.2, 10, 10.4);
+  g.fillStyle = '#B98A5E';
+  for (const [x, y] of [[-2, -2], [2, -2], [-2, 2], [2, 2], [-10, 0], [10, 0]]) g.fillRect(x - 0.7, y - 0.7, 1.4, 1.4);
 }
 
 export function tape(g: Ctx, w: number, h: number, key: number) {

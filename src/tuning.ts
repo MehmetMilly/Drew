@@ -21,6 +21,8 @@ export const WORLD = {
 };
 
 export const BODY = {
+  springFold: 3, // a zigzag longer than this × its span folds back on itself: not a spring
+  springEven: 1.05, // teeth steps may vary this much (× their mean)
   spacing: 10,
   radius: 5,
   bendK: 0.25,
@@ -76,9 +78,9 @@ export const CLASSIFY = {
 export const READ = {
   leftMin: 0.05, // a face this far (× width) left of the middle: the body was drawn facing left
   sample: 6, // px between the points a stroke is judged by
-  gapMin: 26, // strokes this close belong to one creature...
-  gapFrac: 0.24, // ...or within this fraction of the bigger stroke's size...
-  gapMax: 78, // ...but never further than this
+  gapMin: 34, // strokes this close belong to one creature...
+  gapFrac: 0.5, // ...or within this fraction of the bigger stroke's size...
+  gapMax: 96, // ...but never further than this
   cells: 96, // raster resolution across the drawing
   cellMin: 2.5,
   closeLevels: [1, 2, 3.2, 4.6, 6], // wall thickness steps (cells): each closes gaps up to twice as wide
@@ -705,4 +707,37 @@ export const WALKVIEW = {
   dry: 0.62, // s after the last stroke before it wakes
   dryFirst: 0.95, // ...the very first time: people add legs
   firstInk: 3000, // px of line the first creature may use
+};
+
+/** Home: the page where everyone lives. */
+export const HOME = {
+  margin: 900, // px of ground past each edge
+  pad: 24,
+  swell: 14, // px the ground rolls
+  doorX: 86,
+  stroll: 0.42, // × walking pace
+  holdRate: 14, // per s: how fast someone picked up follows the finger...
+  holdMax: 1500, // px/s ...at most (and so how hard they can be thrown)
+  beatVy: 175, // px/s: a player's hop on its note
+  spacing: 96, // px of page per friend
+  outMax: 14, // friends out at once
+  outInk: 560, // particles out at once
+  lift: 0.6, // where the ground is on screen while someone's card is open
+  viewMax: 1.35, // × the walk's view width, once a few friends live here
+  tallest: 210, // px: anyone bigger is shrunk to fit in
+};
+
+/** What carries over between walks. */
+export const META = {
+  friendsMax: 80,
+  keepPerWalk: 3, // newborns that move in by themselves after a walk (the player can pick more)
+  stubs: [3, 4, 5, 6, 7, 8], // crayon ends for each crayon found on the walk
+  guideCrayons: [[10, 'dots'], [25, 'tiger'], [50, 'glow'], [100, 'rainbow']] as [number, string][], // Field Guide pages → crayon
+  sure: 0.16, // a guess below this is "no idea"
+  guideP: 0.38, // this sure (or wished for), and it gets a page in the Field Guide
+  wishP: 0.1, // a wished-for thing counts when it is among the guesses at least this likely...
+  wishTop: 3, // ...and in this many best guesses
+  wishInk: 1100,
+  house: [250, 800, 2000, 4500, 9000], // metres walked in all: his house grows
+  wishGap: 45, // m between a granted wish and the next
 };

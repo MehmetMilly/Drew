@@ -1,0 +1,244 @@
+// The cards: what is said when a walk ends, about a doodle, in the post, and while paused.
+import { crayonById, CRAYONS } from '../render/crayons';
+import { button, el, icon, m, type Sheets } from './dom';
+import { endsRow } from './box';
+import { portrait } from './portrait';
+import type { Drawn, RunEnd } from './game';
+import { ending, verdict } from './says';
+import { forgetAll, inkOf, keep, save, type Doodle } from './store';
+import { aThing } from './things';
+import type { Mood } from '../render/face';
+
+export function countUp(e: HTMLElement, to: number, ms = 550, unit = ' m') {
+  const t0 = performance.now();
+  const step = (t: number) => {
+    const u = Math.min(1, (t - t0) / ms);
+    e.firstChild!.textContent = m(Math.round(to * (1 - Math.pow(1 - u, 3))));
+    if (u < 1) requestAnimationFrame(step);
+  };
+  e.textContent = '';
+  e.append(document.createTextNode('0'), el('small', '', unit));
+  requestAnimationFrame(step);
+}
+
+export interface OverActions {
+  again(): void;
+  home(): void;
+  clip: (() => void) | null;
+  wind: { label: string; go(): void } | null;
+  /** he moves in at Home, or not */
+  toggle(d: Drawn, stay: boolean): void;
+  /** strangers let out of their cages: they come too */
+  found: Doodle[];
+}
+
+export function overCard(S: Sheets, r: RunEnd, staying: Set<number>, won: string[], stubsWas: number, a: OverActions) {
+  const big = el('div', 'far');
+  const s = save();
+  const top = el('div', 'overtop', [big, el('div', 'why', ending(r.cause, Math.random()))]);
+  const best = el('div', 'was', r.best ? '' : `best ${m(s.best)} m`);
+  const kids: Node[] = [top, best];
+  if (r.best && r.metres > 0) kids.push(el('div', 'stampbest', 'NEW BEST'));
+
+  // ---- everyone who was drawn, standing on a line
+  if (r.cast.length || a.found.length) {
+    const row = el('div', 'cast');
+    for (const d of a.found) {
+      const c = el('div', 'who stays', [portrait(d.id, { strokes: inkOf(d), color: d.color }, 74, 'love'), el('span', 'nm', d.name), el('i', 'tag', [icon('home', 17)])]);
+      row.append(c);
+    }
+    // those with a body first, the lines that held up a bridge after them
+    const list = r.cast.slice().sort((x, y) => +y.wished - +x.wished || +y.somebody - +x.somebody);
+    list.slice(0, 14).forEach((d, k) => {
+      const c = el('button', 'who' + (staying.has(d.id) ? ' stays' : ''));
+      c.style.setProperty('--k', String(k));
+      const mood: Mood = d.wished ? 'love' : d.alive ? 'happy' : ['dizzy', 'hurt', 'sad', 'surprised'][k % 4] as Mood;
+      c.append(portrait('c' + d.id + d.name, { strokes: d.strokes, color: d.color, scars: d.scars }, 74, mood), el('span', 'nm', d.name));
+      const tag = el('i', 'tag', [icon('home', 17)]);
+      if (!d.home) c.append(tag);
+      c.setAttribute('aria-label', `${d.name} ${staying.has(d.id) ? 'comes home' : 'stays behind'}`);
+      c.onclick = () => {
+        if (d.home) return;
+        const stay = !staying.has(d.id);
+        stay ? staying.add(d.id) : staying.delete(d.id);
+        c.classList.toggle('stays', stay);
+        a.toggle(d, stay);
+      };
+      row.append(c);
+    });
+    kids.push(row);
+    if (r.cast.some((d) => !d.home)) kids.push(el('div', 'hintline', 'tap who comes home'));
+  }
+
+  // ---- crayon ends
+  if (won.length) {
+    const c = CRAYONS[crayonById(won[0])];
+    kids.push(el('div', 'ends won', [bigCrayon(c.fill, c.deep), el('span', '', `New crayon: ${c.name}!`)]));
+  } else if (r.crayons) {
+    const row = endsRow(stubsWas);
+    if (row) kids.push(row);
+  }
+
+  const go = el('div', 'row');
+  go.append(button({ icon: 'home', cls: 'btn round', aria: 'Home', tap: a.home }));
+  go.append(button({ icon: 'again', label: 'again', cls: 'btn main', tap: a.again }));
+  if (a.clip) go.append(button({ icon: 'clip', cls: 'btn round', aria: 'Share the clip', tap: a.clip }));
+  kids.push(go);
+  const sheet = S.show(kids, { cls: 'over', stay: true });
+  if (a.wind) {
+    const w = button({ icon: 'play', label: a.wind.label, cls: 'btn wind', tap: a.wind.go });
+    sheet.append(w);
+  }
+  countUp(big, r.metres);
+  return sheet;
+}
+
+export const bigCrayon = (fill: string, deep: string) => {
+  const c = el('i', 'crayon');
+  c.style.setProperty('--c', fill);
+  c.style.setProperty('--d', deep);
+  return c;
+};
+
+export interface DoodleActions {
+  walk(): void;
+  dare(): void;
+  bye(): void;
+  renamed(name: string): void;
+  close(): void;
+}
+
+export function doodleCard(S: Sheets, d: Doodle, a: DoodleActions) {
+  const name = el('input', 'name');
+  name.value = d.name;
+  name.maxLength = 14;
+  name.spellcheck = false;
+  name.setAttribute('aria-label', 'Name');
+  const size = () => (name.style.width = Math.max(3, name.value.length + 0.6) + 'ch');
+  size();
+  name.oninput = size;
+  name.onkeydown = (e) => e.key === 'Enter' && name.blur();
+  name.onchange = () => {
+    const v = name.value.trim();
+    if (!v) return void ((name.value = d.name), size());
+    d.name = v;
+    keep();
+    a.renamed(v);
+  };
+  const facts = [d.from === 'a cage' ? `${d.label ? aThing(d.label) : 'somebody'}, found in a cage` : d.from ? `sent by ${d.from}` : verdict(d.label, d.p, 0)];
+  if (d.metres) facts.push(`${m(d.metres)} m in ${d.walks === 1 ? 'one walk' : d.walks + ' walks'}`);
+  if (d.scars.length) facts.push(d.scars.length === 1 ? 'one plaster' : `${d.scars.length} plasters`);
+  const love = button({
+    icon: 'heart',
+    cls: 'btn round love' + (d.loved ? ' on' : ''),
+    aria: 'Favourite',
+    tap: (b) => {
+      d.loved = !d.loved;
+      b.classList.toggle('on', d.loved);
+      keep();
+    },
+  });
+  let sure = false;
+  const bye = button({
+    icon: 'bye',
+    cls: 'btn round small bye',
+    aria: 'Say goodbye',
+    tap: (b) => {
+      if (sure) return a.bye();
+      sure = true;
+      b.classList.add('ask');
+      b.append(el('span', '', 'say goodbye?'));
+      setTimeout(() => {
+        sure = false;
+        b.classList.remove('ask');
+        b.querySelector('span')?.remove();
+      }, 2600);
+    },
+  });
+  return S.show(
+    [
+      el('div', 'dhead', [name, bye]),
+      el('div', 'facts', facts.map((f) => el('span', '', f))),
+      el('div', 'row', [love, button({ icon: 'walk', label: 'walk', cls: 'btn main', tap: a.walk }), button({ icon: 'sword', cls: 'btn round', aria: 'Dare a friend', tap: a.dare })]),
+    ],
+    { cls: 'doodle', onClose: a.close },
+  );
+}
+
+export function letterCard(S: Sheets, o: { text: string[]; from: Doodle | null; wish: string; ends: number; day: number }, take: () => void) {
+  const c = CRAYONS[(o.day * 5) % CRAYONS.length];
+  const kids: Node[] = [];
+  if (o.from) kids.push(el('div', 'stampy', [portrait('l' + o.from.id, { strokes: inkOf(o.from), color: o.from.color, scars: o.from.scars }, 76, 'happy')]));
+  for (const t of o.text) kids.push(el('p', '', t));
+  kids.push(el('p', 'today', [`Today he would love `, el('b', '', aThing(o.wish)), '.']));
+  if (o.from) kids.push(el('p', 'sig', o.from.name));
+  const gift = el('div', 'gift', [...Array.from({ length: o.ends }, () => bigCrayon(c.fill, c.deep)), el('span', '', o.ends === 1 ? 'a crayon end' : `${o.ends} crayon ends`)]);
+  kids.push(gift, el('div', 'row', [button({ label: 'thank you', cls: 'btn main', tap: () => (S.close(), take()) })]));
+  return S.show(kids, { cls: 'letter', shade: true, onClose: () => {} });
+}
+
+export interface PauseActions {
+  resume(): void;
+  home(): void;
+  changed(): void;
+}
+
+function toggles(changed: () => void): HTMLElement {
+  const s = save().settings;
+  const t = (name: string, on: () => boolean, flip: () => void) => {
+    const b = button({
+      label: name,
+      cls: 'btn tog' + (on() ? ' on' : ''),
+      tap: () => {
+        flip();
+        b.classList.toggle('on', on());
+        b.setAttribute('aria-pressed', String(on()));
+        keep();
+        changed();
+      },
+    });
+    b.setAttribute('aria-pressed', String(on()));
+    return b;
+  };
+  return el('div', 'togs', [
+    t('sound', () => s.sound > 0, () => (s.sound = s.sound ? 0 : 1)),
+    t('music', () => s.music > 0, () => (s.music = s.music ? 0 : 0.8)),
+    t('buzz', () => s.buzz, () => (s.buzz = !s.buzz)),
+    t('calm', () => s.calm, () => (s.calm = !s.calm)),
+  ]);
+}
+
+export function pauseCard(S: Sheets, a: PauseActions) {
+  return S.show([el('h2', '', 'Paused'), toggles(a.changed), el('div', 'row', [button({ icon: 'home', cls: 'btn round', aria: 'Home', tap: a.home }), button({ icon: 'play', label: 'carry on', cls: 'btn main', tap: a.resume })])], { cls: 'pausecard', shade: true, onClose: a.resume });
+}
+
+export function settingsCard(S: Sheets, changed: () => void, extra: Node[]) {
+  let sure = false;
+  const wipe = button({
+    label: 'start all over',
+    cls: 'link',
+    tap: (b) => {
+      if (!sure) return (sure = true), void (b.querySelector('span')!.textContent = 'erase everyone? tap again');
+      forgetAll();
+      location.reload();
+    },
+  });
+  const credits = button({ label: 'credits', cls: 'link', tap: () => creditsCard(S, () => settingsCard(S, changed, extra)) });
+  return S.show([el('h2', '', 'Settings'), toggles(changed), ...extra, el('div', 'links', [credits, wipe])], { cls: 'pausecard', shade: true });
+}
+
+function creditsCard(S: Sheets, back: () => void) {
+  const p = (t: string) => el('p', '', t);
+  return S.show(
+    [
+      el('h2', '', 'Drew'),
+      p('Everyone in it was drawn by you.'),
+      p('It learned what things look like from the Quick, Draw! dataset, made by Google with drawings from 15 million people, shared under CC BY 4.0.'),
+      p('Lettering: Gochi Hand and Patrick Hand (SIL Open Font License).'),
+      p('Some knocks and thuds: Kenney (CC0). Some noises and music made with ElevenLabs.'),
+      p('Your drawings stay on this phone unless you send one to somebody.'),
+      el('div', 'row', [button({ icon: 'back', label: 'back', cls: 'btn', tap: back })]),
+    ],
+    { cls: 'credits', shade: true },
+  );
+}

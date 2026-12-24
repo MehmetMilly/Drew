@@ -1,5 +1,7 @@
 // What everyone shouts on the walk. Short, plain, never mean. {x} is what the game thinks a
 // drawing is ("dog"), when it has a guess.
+import { aThing } from './things';
+
 const pick = <T>(a: readonly T[], r: number): T => a[Math.min(a.length - 1, Math.floor(r * a.length))];
 
 /** Little Guy, on meeting a newborn. */
@@ -30,6 +32,13 @@ export const LINES = {
   left: ['bye...', 'go without me', 'tell my story'],
   leap: ['wheee!', 'hup!', 'whoa!', 'again!'],
   poke: ['hehe', 'hey!', 'boop', 'what?', 'that tickles', ':)'],
+  lifted: ['eek!', 'whoa!', 'put me down', 'I can fly', 'careful!', 'up!'],
+  thrown: ['wheeee!', 'again!', 'waaah!', 'yeeeah!'],
+  woken: ['five more minutes', 'hm? what', "I wasn't asleep", 'mmf'],
+  tag: ['got you!', 'tag!', 'your turn!', 'ha!'],
+  guyHome: ['shall we?', 'hi!', 'nice day for it', 'I forgot my keys', 'this is fine', 'ready when you are'],
+  wished: ["that's it!!", 'YES', 'perfect!', 'exactly that!', "it's beautiful"],
+  notWish: ['close enough', 'not quite', 'hm. no', "that's not one"],
 } as const;
 
 export type LineKey = keyof typeof LINES;
@@ -47,18 +56,18 @@ export class Says {
   }
   meet(label: string | null): string {
     this.n++;
-    return label ? pick(MEET_KNOWN, this.rnd()).replace('{x}', label) : pick(MEET_UNKNOWN, this.rnd());
+    return label ? pick(MEET_KNOWN, this.rnd()).replace('a {x}', aThing(label)).replace('{x}', label) : pick(MEET_UNKNOWN, this.rnd());
   }
 }
 
 /** The line under a newborn's name. */
 export function verdict(label: string | null, p: number, r: number): string {
   if (!label) return pick(['no idea what this is', 'a creature. probably', 'one of a kind', 'science is baffled', 'do not ask'], r);
-  const a = /^[aeiou]/.test(label) ? 'an' : 'a';
+  const it = aThing(label);
   const pc = Math.max(3, Math.min(99, Math.round(p * 100)));
-  if (p > 0.75) return `${a} ${label}. ${pc}% sure.`;
-  if (p > 0.4) return pick([`${a} ${label}? ${pc}% sure.`, `probably ${a} ${label}`], r);
-  return pick([`${a} ${label}?? ${pc}% sure.`, `could be ${a} ${label}`, `${a} ${label}, sort of`], r);
+  if (p > 0.75) return `${it}. ${pc}% sure.`;
+  if (p > 0.4) return pick([`${it}? ${pc}% sure.`, `probably ${it}`], r);
+  return pick([`${it}?? ${pc}% sure.`, `could be ${it}`, `${it}, sort of`], r);
 }
 
 /** How it ended, for the card. */
@@ -74,3 +83,23 @@ const ENDS: Record<string, string[]> = {
   drowned: ['cannot swim', 'went for a paddle'],
 };
 export const ending = (cause: string, r: number) => pick(ENDS[cause] ?? [cause], r);
+
+/** Small talk at Home. {x} is what the speaker is thought to be. */
+export const CHATS: readonly (readonly [string, string])[] = [
+  ['who drew you?', 'a finger'],
+  ['nice legs', 'thanks, all mine'],
+  ['do I look like a {x}?', 'sort of'],
+  ["what's off the page?", "don't."],
+  ['I was very brave', 'you fell over'],
+  ['are we famous?', 'in here, yes'],
+  ['which end is your front?', 'rude'],
+  ['I have a plan', 'oh no'],
+  ['you smell of crayon', 'thank you'],
+  ['is it lunch?', 'always'],
+  ['I met the Eraser', 'and??'],
+  ['are you a circle?', 'emotionally'],
+  ['race you', 'you win'],
+  ['I think I am art', 'I think so too'],
+  ['did you hear that', 'that was me'],
+  ['how do you sit down', 'I never found out'],
+];

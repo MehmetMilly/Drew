@@ -3,7 +3,6 @@
 // whose density follows pen speed and whose brightness follows pressure, plus a low paper
 // body under it. Also the pen-lift tick and the birth pop.
 import { audioCtx, buses, initAudio, noise, rnd } from './mixer';
-import { currentPencilId } from '../render/pencils';
 import { loadSamples } from './samples';
 
 export { audioCtx };
@@ -61,10 +60,10 @@ const TIMBRES: Record<string, Timbre> = {
 let timbre: Timbre = TIMBRES.graphite;
 let timbreId = 'graphite';
 
-/** Switch the scratch timbre to the pencil in use (cheap; called from pencil()). */
-function followPencil(t: number) {
-  const id = currentPencilId();
+/** Switch the scratch timbre to the pencil in use (cheap; the page in charge calls it). */
+export function pencilTimbre(id: string) {
   if (id === timbreId) return;
+  const t = audioCtx()?.currentTime ?? 0;
   timbreId = id;
   timbre = TIMBRES[id] ?? TIMBRES.graphite;
   if (hpNode) hpNode.frequency.setTargetAtTime(timbre.hp, t, 0.02);
@@ -149,7 +148,6 @@ export function pencil(speed: number, pressure = 0.5, down = true) {
   if (!ctx || !gain || !bp || !lfo || !lfo2 || !body || !bodyGain) return;
   const t = ctx.currentTime;
   lastDrive = t;
-  followPencil(t);
   // speeds from near-simultaneous events spike; the scratch saturates at 900 px/s anyway
   const target = down && isFinite(speed) ? Math.min(1, speed / 900) : 0;
   level += (target - level) * (target > level ? 0.35 : 0.6);

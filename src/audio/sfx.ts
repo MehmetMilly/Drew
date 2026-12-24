@@ -38,7 +38,9 @@ import type { Creature } from '../sim/creature';
 import { countdown, threats } from '../sim/level';
 import { HAZ } from '../tuning';
 import { load } from '../game/save';
-import { applyVolumes, audioCtx, setSlow, soundOn } from './mixer';
+import { currentPencilId } from '../render/pencils';
+import { audioCtx, setSlow, setVolumes, soundOn } from './mixer';
+import { pencilTimbre } from './pencil';
 import { setMusicEnabled, setMusicState, startMusic } from './music';
 import * as S from './synth';
 import * as M from './synth-more';
@@ -67,6 +69,15 @@ interface State {
 }
 
 const st: State = { world: null, loops: new Map(), cr: new Map(), lastT: 0, lastSec: Infinity, failDone: false, winAt: -99 };
+/** This page's settings live in the old save. */
+function applyVolumes() {
+  const s = load().settings;
+  setVolumes({ master: s.sound, music: s.music, voices: s.voices ?? 1 });
+  pencilTimbre(currentPencilId());
+}
+
+const ready = () => (applyVolumes(), !!audioCtx() && soundOn());
+
 let started = false;
 let room: S.LoopVoice | null = null;
 
@@ -122,7 +133,7 @@ function eraseSound(w: World, e: SimEvent) {
 }
 
 export function sfxEvent(e: SimEvent, w: World, _timeScale: number) {
-  if (!audioCtx() || !soundOn()) return;
+  if (!ready()) return;
   ensureStarted();
   const cr = creatureOf(w, e.cr);
   const size = cr?.stats.size ?? 150;
@@ -272,19 +283,19 @@ export function sfxEvent(e: SimEvent, w: World, _timeScale: number) {
 
 /** UI sounds for the shell: 'tap' (button press), 'back', 'page' (page turn). */
 export function sfxUi(kind: 'tap' | 'back' | 'page' = 'tap') {
-  if (!audioCtx() || !soundOn()) return;
+  if (!ready()) return;
   S.uiTap(kind);
 }
 
 /** A countdown numeral landing (3, 2, 1 rise in pitch). The frame loop calls this itself. */
 export function sfxCountdown(secondsLeft: number) {
-  if (!audioCtx() || !soundOn()) return;
+  if (!ready()) return;
   S.woodblock(3 - Math.max(1, Math.min(3, secondsLeft)));
 }
 
 /** The fail sting (also played automatically when the level result turns to fail). */
 export function sfxFail(delay = 0) {
-  if (!audioCtx() || !soundOn()) return;
+  if (!ready()) return;
   S.failSting(delay);
 }
 

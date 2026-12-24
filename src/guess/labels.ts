@@ -1,0 +1,22 @@
+// Class order of model.bin (written by tools/guess; do not reorder). Quick, Draw! names,
+// plus our synthetic "stick figure".
+export const LABELS: readonly string[] = [
+  'cat', 'dog', 'horse', 'cow', 'pig', 'sheep', 'rabbit', 'mouse', 'bear', 'panda', 'lion', 'tiger',
+  'elephant', 'giraffe', 'zebra', 'camel', 'kangaroo', 'monkey', 'hedgehog', 'raccoon', 'squirrel',
+  'bat', 'bird', 'duck', 'flamingo', 'owl', 'parrot', 'penguin', 'swan', 'fish', 'shark', 'whale',
+  'dolphin', 'octopus', 'crab', 'lobster', 'sea turtle', 'crocodile', 'frog', 'snake', 'snail',
+  'spider', 'ant', 'bee', 'butterfly', 'mosquito', 'scorpion', 'dragon', 'mermaid', 'rhinoceros',
+  'face', 'smiley face', 'angel', 'snowman', 'skull', 'teddy-bear', 'hand', 'foot', 'tooth', 'eye',
+  'apple', 'banana', 'pizza', 'ice cream', 'birthday cake', 'carrot', 'mushroom', 'pineapple',
+  'hot dog', 'hamburger', 'strawberry', 'donut', 'bread', 'broccoli', 'pear', 'grapes',
+  'watermelon', 'lollipop', 'house', 'castle', 'car', 'bus', 'train', 'airplane', 'helicopter',
+  'sailboat', 'submarine', 'flying saucer', 'hot air balloon', 'bicycle', 'truck', 'tractor',
+  'umbrella', 'chair', 'table', 'bed', 'teapot', 'coffee cup', 'guitar', 'piano', 'scissors', 'key',
+  'light bulb', 'alarm clock', 'television', 'cactus', 'tree', 'flower', 'palm tree', 'sun', 'moon',
+  'star', 'cloud', 'rainbow', 'lightning', 'snowflake', 'hat', 'crown', 'shoe', 'sock', 'pants',
+  't-shirt', 'eyeglasses', 'book', 'envelope', 'ladder', 'broom', 'hammer', 'sword', 'axe', 'anvil',
+  'cannon', 'mountain', 'skateboard', 'drums', 'trumpet', 'windmill', 'lighthouse', 'candle',
+  'campfire', 'toilet', 'bathtub', 'frying pan', 'spoon', 'fork', 'toothbrush', 'pencil',
+  'soccer ball', 'circle', 'square', 'triangle', 'zigzag', 'line', 'squiggle', 'stairs', 'tornado',
+  'potato', 'bowtie', 'cookie', 'stick figure',
+];

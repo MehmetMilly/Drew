@@ -1,61 +1,140 @@
-// The app: one screen, the walk on it, and the paper on top (HUD, cards).
+// The app: Home and the walk on one screen, and the paper on top of them.
 import { attachPen } from '../input/pen';
+import { crayon, CRAYONS, crayonById } from '../render/crayons';
+import { META } from '../tuning';
+import { secondWind, type Friend } from '../sim/walk';
+import { guyCentre } from '../sim/littleguy';
+import { openBook } from './book';
+import { openBox } from './box';
+import { doodleCard, letterCard, overCard, pauseCard, settingsCard } from './cards';
+import { HOUSE_NAMES, houseLevel } from './cottage';
+import { button, el, icon, m, Sheets, uiSound } from './dom';
+import { ear, listen, type Band } from './ear';
+import { WalkGame, type Companion, type Drawn, type RunEnd } from './game';
+import { HomePage } from './homepage';
+import { letter } from './letters';
+import { placeAt, PLACES, startPlace } from './scenery';
 import { Screen } from './screen';
-import { WalkGame, type RunEnd } from './game';
-import { placeAt, startPlace } from './scenery';
+import { shop } from './shop';
+import { addStubs, crayonBox, dayNumber, guideCrayon, inkOf, keep, newId, packInk, save, settle, today, type Doodle } from './store';
+import { strangers } from './strangers';
+import { aThing, inGuide, nextWish, thingOfDay } from './things';
+import { guess, loadGuess } from './guessing';
+import { buzz } from './native';
 
-const el = (tag: string, cls = '', html = '') => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (html) e.innerHTML = html;
-  return e;
-};
-
-export const ICONS = {
-  pause: '<svg viewBox="0 0 40 40"><path d="M14 9v22M27 9v22"/><path class="i" d="M14 9v22M27 9v22"/></svg>',
-};
+type Mode = 'home' | 'walk' | 'over' | 'band';
 
 export class App {
   screen: Screen;
   game: WalkGame;
+  home: HomePage;
+  mode: Mode = 'walk';
+  private sheets: Sheets;
+  // ---- on the walk
   private hud = el('div', 'hud off');
-  private metresEl = el('div', 'metres', '0<small> m</small>');
-  private under = el('div', 'under');
+  private metresEl = el('div', 'metres', [document.createTextNode('0'), el('small', '', ' m')]);
+  private wishEl = el('div', 'under');
   private placeEl = el('div', 'place');
-  private title = el('div', 'title', '<h1>Drew</h1><p>draw someone to carry him home</p>');
+  private title = el('div', 'title off');
+  // ---- at Home
+  private dash = el('div', 'dash off');
+  private bandBar = el('div', 'bandbar off');
+  private toastEl = el('div', 'toast');
   private last = 0;
+  private windUsed = false;
+  private counted = 0;
+  /** creature id → Home id, of those who move in after this walk */
+  private staying = new Map<number, string>();
+  private fresh: string[] = [];
+  private band: Band | null = null;
+  private song = 0;
+  private wiping = false;
 
   constructor(sky: HTMLCanvasElement, page: HTMLCanvasElement, private ui: HTMLElement) {
     this.screen = new Screen(sky, page);
-    if (import.meta.env.DEV) startPlace(+(new URLSearchParams(location.search).get('place') ?? 0));
+    const S = save();
+    this.sheets = new Sheets(ui);
     this.game = new WalkGame(this.screen, {
-      metres: (m) => this.metres(m),
+      metres: (v) => this.metres(v),
       place: (n) => this.place(n),
       born: (first) => {
-        if (!first) return;
-        this.title.classList.add('off');
-        this.hud.classList.remove('off');
+        buzz(first ? 'born' : 'tap');
+        if (first) this.underWay();
       },
       over: (r) => this.over(r),
-      sound: () => {},
-      pen: () => {},
-      dry: () => {},
-      frame: () => {},
-      guess: () => null,
+      sound: (e, w) => {
+        ear.on.event(e, w);
+        if (e.type === 'boom' || e.type === 'guyDied') buzz('boom');
+        else if (e.type === 'shatter' || e.type === 'stamp') buzz('knock');
+      },
+      pen: (v) => ear.on.pen(v),
+      dry: () => ear.on.dry(),
+      frame: (w, scale) => {
+        const g = w.guy;
+        const gx = g?.alive ? guyCentre(w, g).x : (w.walk?.far ?? 0);
+        const E = w.walk!.eraser;
+        ear.on.frame(w, scale, { scene: this.mode === 'over' ? 'over' : 'walk', place: PLACES.indexOf(placeAt(gx).a), drawing: this.game.drawing, paused: this.game.paused, danger: E.awakeAt < 0 ? 0 : Math.max(0, Math.min(1, 1 - (gx - E.x) / 620)), riding: !!g && g.ride >= 0 });
+      },
+      guess: (s) => guess(s),
+      granted: (t) => this.granted(t),
     });
-    const pause = el('button', 'icon pause', ICONS.pause);
-    pause.setAttribute('aria-label', 'Pause');
-    pause.onclick = () => (this.game.paused = !this.game.paused);
-    this.hud.append(this.metresEl, this.under, pause, this.placeEl);
-    ui.append(this.hud, this.title);
+    this.game.taught = new Set(S.taught);
+    this.game.onTaught = (k) => (S.taught.push(k), keep());
+    this.home = new HomePage(this.screen, {
+      tapped: (d) => (d ? this.meet(d) : this.sheets.close()),
+      letter: () => this.readPost(),
+      house: () => this.toast(this.houseLine()),
+      sound: (e, w) => ear.on.event(e, w),
+      voice: (cr, mood) => ear.on.voice(cr, mood),
+      frame: (w) => ear.on.frame(w, 1, { scene: this.mode === 'band' ? 'band' : 'home', place: 0, drawing: false, paused: false, danger: 0, riding: false }),
+    });
+    this.home.onBandTap = (id) => id !== null && this.band && (this.band.toggle(id) ? ear.on.ui('pluck') : ear.on.ui('nope'));
+
+    this.hud.append(this.metresEl, this.wishEl, button({ icon: 'pause', cls: 'icon pause', aria: 'Pause', tap: () => this.pause() }), this.placeEl);
+    this.buildDash();
+    ui.append(this.hud, this.title, this.dash, this.bandBar, this.toastEl);
+    uiSound((k) => ear.on.ui(k));
+
     attachPen(page, {
-      toPage: (x, y) => this.game.toWorld(x, y),
-      down: (p) => this.game.down(p),
-      move: (pts) => this.game.move(pts),
-      up: (p, _e, cancelled) => this.game.up(p, cancelled),
-      multiTap: (n) => n === 2 && this.game.undo(),
+      toPage: (x, y) => (this.atHome ? this.home.toWorld(x, y) : this.game.toWorld(x, y)),
+      down: (p, e) => {
+        ear.on.unlock();
+        if (this.atHome) this.home.down(p, e?.clientX ?? 0);
+        else this.game.down(p);
+      },
+      move: (pts, _soon, e) => {
+        if (this.atHome) this.home.move(pts[pts.length - 1], e?.clientX ?? 0);
+        else this.game.move(pts);
+      },
+      up: (p, _e, cancelled) => (this.atHome ? this.home.up(p) : this.game.up(p, cancelled)),
+      multiTap: (n) => n === 2 && !this.atHome && this.game.undo(),
     });
+    addEventListener('pointerdown', () => ear.on.unlock(), { capture: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      ear.on.hush();
+      if (this.mode === 'walk' && !this.game.idle) this.pause();
+      if (this.mode === 'band') this.endBand();
+    });
+    void listen().then(() => this.volumes());
+    void loadGuess();
+    this.volumes();
+
+    const q = import.meta.env.DEV ? new URLSearchParams(location.search) : new URLSearchParams();
+    if (!S.walks && !S.friends.length && !q.has('home')) this.setOff(null, +(q.get('place') ?? 0));
+    else if (q.has('place')) this.setOff(null, +q.get('place')!);
+    else this.goHome();
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  private get atHome() {
+    return this.mode === 'home' || this.mode === 'band';
+  }
+
+  private volumes() {
+    const s = save().settings;
+    ear.on.volumes(s.sound, s.music);
+    document.documentElement.classList.toggle('calm', s.calm);
   }
 
   private frame(ms: number) {
@@ -64,17 +143,157 @@ export class App {
     const dt = Math.min(0.1, Math.max(0, now - this.last));
     this.last = now;
     const t0 = performance.now();
-    this.game.frame(now, dt);
+    if (this.atHome) {
+      this.band?.frame();
+      if (this.home.band && this.band) this.home.band.beat = this.band.beat;
+      this.home.frame(now, dt);
+    } else this.game.frame(now, dt);
     this.screen.adapt(performance.now() - t0);
-    this.ui.classList.toggle('night', placeAt(this.game.view.x + 200).a.night);
+    this.ui.classList.toggle('night', placeAt(this.atHome ? 0 : this.game.view.x + 200).a.night);
   }
 
-  private metres(m: number) {
-    this.metresEl.innerHTML = `${m}<small> m</small>`;
-    if (m && m % 50 === 0) {
+  /** A crayon scribbles over the screen, and rubs away on the other side. */
+  private wipe(then: () => void) {
+    if (this.wiping) return;
+    this.wiping = true;
+    const calm = save().settings.calm;
+    const W = innerWidth,
+      H = innerHeight;
+    const rows = Math.ceil(H / 105) + 1;
+    let d = `M-80 -30`;
+    for (let k = 0; k < rows; k++) d += ` L${k % 2 ? -70 : W + 70} ${k * 105 + 20} `;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'wipe');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    p.setAttribute('pathLength', '1');
+    p.style.stroke = crayon(this.game.color).fill;
+    svg.append(p);
+    this.ui.append(svg);
+    const T = calm ? 90 : 300;
+    const a = p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: T, easing: 'cubic-bezier(.5,.1,.6,1)', fill: 'forwards' });
+    ear.on.ui('page');
+    a.onfinish = () => {
+      then();
+      this.wiping = false;
+      const b = p.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: -1 }], { duration: T * 1.1, delay: 40, easing: 'cubic-bezier(.4,0,.5,1)', fill: 'forwards' });
+      b.onfinish = () => svg.remove();
+    };
+  }
+
+  // ------------------------------------------------------------------- the walk
+
+  private setOff(with_: Doodle | null, place?: number) {
+    const S = save();
+    this.sheets.close(true);
+    this.mode = 'walk';
+    this.dash.classList.add('off');
+    this.windUsed = false;
+    this.counted = 0;
+    this.staying.clear();
+    const n = S.walks;
+    startPlace(place ?? (n ? dayNumber() + n : 0));
+    this.game.box = crayonBox();
+    this.game.taken = new Set(S.friends.map((f) => f.name));
+    const openings = [['hole'], ['hole', 'cage'], ['drop', 'hole'], ['cliff', 'hole'], ['hole', 'bombs'], ['hole', 'cliff']] as const;
+    if (n > 1) {
+      const day = today();
+      if (!S.wish || S.guide[S.wish]) S.wish = S.day.last !== day ? thingOfDay(dayNumber()) : nextWish(S.guide, n, null);
+    }
+    this.game.wish = n > 0 ? (S.wish ??= nextWish(S.guide, n, null)) : null;
+    keep();
+    this.game.start(
+      {
+        seed: Math.floor(Math.random() * 1e9),
+        friends: this.lost(),
+        best: S.best,
+        graves: S.graves,
+        opening: n > 1 ? openings[Math.floor(Math.random() * openings.length)].slice() : undefined,
+      },
+      with_ && this.companion(with_),
+    );
+    ear.on.scene(this.game.world, 'walk');
+    this.hud.classList.add('off');
+    this.metresEl.firstChild!.textContent = '0';
+    this.sayWish();
+    this.title.textContent = '';
+    if (with_) {
+      this.title.classList.add('off');
+      setTimeout(() => {
+        if (this.mode !== 'walk') return;
+        this.game.release();
+        this.underWay();
+      }, 500);
+    } else {
+      this.title.append(n ? el('p', 'ask', this.game.wish ? ['draw someone to carry him', el('b', '', `he would love ${aThing(this.game.wish)}`)] : ['draw someone to carry him']) : el('h1', '', 'Drew'));
+      if (!n) this.title.append(el('p', '', 'draw someone to carry him home'));
+      this.title.classList.remove('off');
+    }
+  }
+
+  private underWay() {
+    this.title.classList.add('off');
+    this.hud.classList.remove('off');
+  }
+
+  private companion(d: Doodle): Companion {
+    return { id: d.id, name: d.name, strokes: inkOf(d), color: d.color, label: d.label, p: d.p, temper: d.temper, scars: d.scars };
+  }
+
+  /** Who might be waiting in a cage: strangers first, then people from Home who wandered off. */
+  private lost(): Friend[] {
+    const S = save();
+    const list: (Friend & { key?: string })[] = strangers()
+      .filter((q) => !S.friends.some((f) => f.id === q.id))
+      .map((q) => ({ name: q.name, strokes: inkOf(q), color: q.color, key: q.id }));
+    const own = S.friends.filter((f) => !f.loved).map((f) => ({ name: f.name, strokes: inkOf(f), color: f.color, key: f.id }));
+    const pool = list.length ? list : own;
+    for (let k = pool.length - 1; k > 0; k--) {
+      const j = Math.floor(Math.random() * (k + 1));
+      [pool[k], pool[j]] = [pool[j], pool[k]];
+    }
+    return pool.slice(0, 5);
+  }
+
+  private sayWish() {
+    this.wishEl.textContent = '';
+    if (this.game.wish) this.wishEl.append(icon('star', 21), ` ${aThing(this.game.wish)}`);
+  }
+
+  private granted(thing: string) {
+    const S = save();
+    S.wishes++;
+    S.wish = null;
+    this.game.wish = null;
+    keep();
+    ear.on.ui('unlock');
+    buzz('win');
+    this.wishEl.classList.add('done');
+    this.wishEl.textContent = '';
+    this.wishEl.append(icon('star', 21), ` ${aThing(thing)}!`);
+    const at = this.game.metresNow;
+    this.nextWishAt = at + META.wishGap;
+  }
+  private nextWishAt = Infinity;
+
+  private metres(v: number) {
+    this.metresEl.firstChild!.textContent = String(v);
+    if (v && v % 50 === 0) {
       this.metresEl.classList.remove('bump');
       void this.metresEl.offsetWidth;
       this.metresEl.classList.add('bump');
+      ear.on.ui('metres');
+    }
+    if (v >= this.nextWishAt) {
+      const S = save();
+      this.nextWishAt = Infinity;
+      this.game.wish = S.wish = nextWish(S.guide, S.walks, null);
+      this.wishEl.classList.remove('done');
+      this.sayWish();
+      this.game.guySays(`${aThing(S.wish)}?`);
+      keep();
     }
   }
 
@@ -85,12 +304,228 @@ export class App {
     this.placeEl.classList.add('show');
   }
 
+  private pause() {
+    if (this.mode !== 'walk' || this.game.paused) return;
+    this.game.paused = true;
+    pauseCard(this.sheets, {
+      resume: () => {
+        this.game.paused = false;
+        this.sheets.close(true);
+      },
+      home: () => this.wipe(() => ((this.game.paused = false), this.goHome())),
+      changed: () => this.volumes(),
+    });
+  }
+
   private over(r: RunEnd) {
-    void r;
-    setTimeout(() => {
-      this.title.classList.remove('off');
-      this.hud.classList.add('off');
-      this.game.start({ seed: Math.floor(Math.random() * 1e9) });
-    }, 600);
+    const S = save();
+    this.mode = 'over';
+    this.hud.classList.add('off');
+    this.nextWishAt = Infinity;
+    const gained = r.metres - this.counted;
+    const firstTime = !this.counted;
+    this.counted = Math.max(1, r.metres);
+    if (firstTime) S.walks++;
+    S.metres += gained;
+    const best = r.metres > S.best;
+    if (best) S.best = r.metres;
+    const day = today();
+    if (S.day.last !== day) S.day = { last: day, streak: S.day.streak + 1, walked: true, best: r.metres };
+    else S.day.best = Math.max(S.day.best, r.metres);
+    if (r.metres > 20) S.graves = [...S.graves, { metres: r.metres, text: `${r.metres} m` }].slice(-5);
+    const stubsWas = S.stubs;
+    const won = firstTime ? addStubs(r.crayons) : [];
+    // the Field Guide
+    for (const d of r.cast) if (d.label && !d.home && inGuide(d.label) && (d.wished || d.p >= META.guideP) && !S.guide[d.label]) S.guide[d.label] = { ink: packInk(d.strokes), color: d.color, name: d.name, day };
+    const prize = guideCrayon();
+    if (prize) won.push(prize);
+    // who comes home: whoever has a body, the wished-for first
+    const list = r.cast.filter((d) => !d.home && d.somebody).sort((a, b) => +b.wished - +a.wished || +!b.at - +!a.at || b.went - a.went);
+    for (const d of list) if (this.staying.has(d.id) || this.staying.size < META.keepPerWalk) this.moveIn(d);
+    for (const d of r.cast) if (d.home) this.back(d, firstTime);
+    const found = r.rescued.map((i) => this.adopt(i)).filter((d) => d !== null);
+    keep();
+    const label = this.windUsed || r.metres < 15 ? null : shop.windLabel();
+    const sheet = overCard(this.sheets, { ...r, best }, new Set(this.staying.keys()), won, stubsWas, {
+      again: () => this.wipe(() => this.setOff(null)),
+      home: () => this.wipe(() => this.goHome([...this.staying.values()])),
+      clip: null,
+      wind: label ? { label, go: () => void this.wind() } : null,
+      toggle: (d, stay) => (stay ? this.moveIn(d) : this.moveOut(d)),
+      found,
+    });
+    if (best) sheet.classList.add('isbest');
+    ear.on.over(best);
+    if (best) setTimeout(() => (ear.on.ui('best'), buzz('knock')), 420);
+    if (won.length) setTimeout(() => ear.on.ui('unlock'), 800);
+  }
+
+  private async wind() {
+    if (!(await shop.wind())) return;
+    this.windUsed = true;
+    this.sheets.close(true);
+    secondWind(this.game.world);
+    this.game.revive();
+    this.mode = 'walk';
+    this.hud.classList.remove('off');
+  }
+
+  private moveIn(d: Drawn) {
+    const id = this.staying.get(d.id) ?? newId();
+    this.staying.set(d.id, id);
+    settle({ id, name: d.name, ink: packInk(d.strokes), color: d.color, label: d.label, p: d.p, born: today(), walks: 1, metres: d.went, scars: d.scars, temper: d.temper });
+  }
+  private moveOut(d: Drawn) {
+    const id = this.staying.get(d.id);
+    this.staying.delete(d.id);
+    const S = save();
+    S.friends = S.friends.filter((f) => f.id !== id);
+    keep();
+  }
+  private back(d: Drawn, firstTime: boolean) {
+    const f = save().friends.find((q) => q.id === d.home);
+    if (!f) return;
+    if (firstTime) f.walks++;
+    f.metres += d.went;
+    f.scars = d.scars;
+  }
+  private adopt(i: number): Doodle | null {
+    const q = this.game.world.walk!.def.friends?.[i] as (Friend & { key?: string }) | undefined;
+    const S = save();
+    const g = strangers().find((s) => s.id === q?.key);
+    if (!g) return S.friends.find((f) => f.id === q?.key) ?? null;
+    if (!S.friends.some((f) => f.id === g.id)) {
+      settle({ ...g, born: today() });
+      this.fresh.push(g.id);
+    }
+    return g;
+  }
+
+  // ----------------------------------------------------------------------- Home
+
+  private goHome(fresh: string[] = []) {
+    this.mode = 'home';
+    this.sheets.close(true);
+    this.hud.classList.add('off');
+    this.title.classList.add('off');
+    this.dash.classList.remove('off');
+    this.home.post = save().walks > 0 && save().letter !== today();
+    const was = this.home.world ? this.houseWas : houseLevel(save().metres);
+    this.home.start([...fresh, ...this.fresh]);
+    this.houseWas = houseLevel(save().metres);
+    this.fresh = [];
+    this.dash.classList.toggle('new', !save().walks);
+    ear.on.scene(this.home.world, 'home');
+    if (this.houseWas > was) setTimeout(() => (this.toast(`Home is now ${HOUSE_NAMES[this.houseWas]}`), ear.on.ui('unlock')), 900);
+    this.statEl.textContent = '';
+    if (save().best) this.statEl.append('best ', el('b', '', `${m(save().best)} m`));
+  }
+  private houseWas = 0;
+  private statEl = el('div', 'stat');
+
+  private houseLine() {
+    const S = save();
+    const next = META.house.find((q) => S.metres < q);
+    return next ? `${m(S.metres)} m walked. ${m(next - S.metres)} m to ${HOUSE_NAMES[houseLevel(S.metres) + 1]}` : `${m(S.metres)} m walked. A palace, sort of`;
+  }
+
+  private buildDash() {
+    const S = this.sheets;
+    const top = el('div', 'dtop', [
+      button({ icon: 'gear', cls: 'icon', aria: 'Settings', tap: () => settingsCard(S, () => this.volumes(), []) }),
+      el('h1', 'logo', 'Drew'),
+      button({ icon: 'crayons', cls: 'icon', aria: 'Crayons', tap: () => openBox(S, { changed: () => (this.game.box = crayonBox()) }) }),
+    ]);
+    const low = el('div', 'dlow', [
+      button({ icon: 'book', label: 'guide', cls: 'side', aria: 'Field Guide', size: 42, tap: () => (ear.on.ui('page'), openBook(S, { wish: save().wish, ask: (t) => ((save().wish = t), keep(), ear.on.ui('stick')) })) }),
+      button({ label: 'walk', cls: 'btn main go', aria: 'Go for a walk', tap: () => this.wipe(() => this.setOff(null)) }),
+      button({ icon: 'band', label: 'band', cls: 'side', aria: 'Play as a band', size: 42, tap: () => this.startBand() }),
+    ]);
+    this.dash.append(top, this.statEl, low);
+    this.bandBar.append(button({ icon: 'close', cls: 'btn round', aria: 'Stop the band', tap: () => this.endBand() }), button({ icon: 'again', label: 'next song', cls: 'btn main', tap: () => this.nextSong() }));
+  }
+
+  private meet(d: Doodle) {
+    this.dash.classList.add('low');
+    doodleCard(this.sheets, d, {
+      walk: () => this.wipe(() => this.setOff(d)),
+      dare: () => this.dare(d),
+      bye: () => {
+        const S = save();
+        this.home.remove(d.id);
+        S.friends = S.friends.filter((f) => f.id !== d.id);
+        keep();
+        this.sheets.close();
+      },
+      renamed: (n) => {
+        const cr = this.home.creatureOf(d.id);
+        if (cr) cr.name = cr.firstName = n;
+      },
+      close: () => {
+        this.home.focus = null;
+        this.dash.classList.remove('low');
+      },
+    });
+  }
+
+  private dare(d: Doodle) {
+    void d;
+    this.toast('soon');
+  }
+
+  private readPost() {
+    const S = save();
+    if (!this.home.post) return this.toast(S.walks ? 'no post until tomorrow' : 'no post yet');
+    const n = dayNumber();
+    const L = letter(n, S.friends);
+    const wish = thingOfDay(n);
+    ear.on.ui('page');
+    letterCard(this.sheets, { ...L, wish, ends: 1 + (n % 2), day: n }, () => {
+      S.letter = today();
+      if (!S.guide[wish]) S.wish = wish;
+      const won = addStubs(1 + (n % 2));
+      this.home.post = false;
+      ear.on.ui(won.length ? 'unlock' : 'coin');
+      if (won.length) this.toast(`New crayon: ${CRAYONS[crayonById(won[0])].name}!`);
+      keep();
+    });
+  }
+
+  private toast(t: string) {
+    this.toastEl.textContent = t;
+    this.toastEl.classList.remove('show');
+    void this.toastEl.offsetWidth;
+    this.toastEl.classList.add('show');
+  }
+
+  // ------------------------------------------------------------------- the band
+
+  private startBand() {
+    if (!save().friends.length) return this.toast('draw someone first');
+    this.sheets.close(true);
+    this.mode = 'band';
+    this.dash.classList.add('off');
+    this.bandBar.classList.remove('off');
+    ear.on.scene(this.home.world, 'band');
+    this.home.gather();
+    setTimeout(() => this.mode === 'band' && this.play(), 900);
+  }
+  private play() {
+    this.band?.stop();
+    this.band = ear.band?.(this.home.band!.players, (id, s, midi) => this.home.note(id, s, midi), this.song) ?? null;
+    this.band?.start();
+  }
+  private nextSong() {
+    this.song = (this.song + 1) % Math.max(1, this.band?.songs ?? 1);
+    this.play();
+  }
+  private endBand() {
+    this.band?.stop();
+    this.band = null;
+    this.home.endBand();
+    this.mode = 'home';
+    this.bandBar.classList.add('off');
+    this.dash.classList.remove('off');
+    ear.on.scene(this.home.world, 'home');
   }
 }

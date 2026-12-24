@@ -3,7 +3,7 @@
 import * as F from './fmath';
 import { BODY, WORLD } from '../tuning';
 import { classifyStroke, Part } from './classify';
-import { Pt, convexHull, dist, pathLength, resample, centroidOf, clamp, pointInPoly } from './geom';
+import { Pt, convexHull, dist, pathLength, rdp, resample, centroidOf, clamp, pointInPoly } from './geom';
 import { CT, PF, STRUCTURAL } from './store';
 import { makeSkin, SkinPart } from './skin';
 import type { Anchor, DrawnFace, Loop, Lump, MarkPart, RoomPart } from './creature';
@@ -53,6 +53,24 @@ function penWidth(pts: PenPt[], i: number): number {
   return w;
 }
 
+/** A spring is drawn as even teeth marching one way. The wavy edge of an octopus or a hedgehog
+ *  also zigzags, but doubles back on itself: that is a line, and keeps its shape. */
+function springLike(p: readonly Pt[]): boolean {
+  const n = p.length;
+  const ax = p[n - 1].x - p[0].x,
+    ay = p[n - 1].y - p[0].y;
+  const chord = F.hypot(ax, ay) || 1;
+  const L = pathLength(p);
+  if (L > BODY.springFold * chord) return false;
+  const v = rdp(p, Math.max(3, L * 0.012));
+  if (v.length < 4) return true;
+  const step: number[] = [];
+  for (let k = 1; k < v.length; k++) step.push(((p[v[k]].x - p[v[k - 1]].x) * ax + (p[v[k]].y - p[v[k - 1]].y) * ay) / chord);
+  const mean = step.reduce((s, q) => s + q, 0) / step.length;
+  const dev = Math.sqrt(step.reduce((s, q) => s + (q - mean) * (q - mean), 0) / step.length);
+  return dev < BODY.springEven * Math.abs(mean);
+}
+
 export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[], groups: readonly Group[], color = 0): Built {
   const P = w.P,
     C = w.C;
@@ -92,7 +110,9 @@ export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[], gr
     const t0 = firstPts[0]?.t ?? 0;
     cl.parts.forEach((part: Part, pi) => {
       const pts = part.pts as PenPt[];
-      const sk = makeSkin(part.kind, serial, pts.length, part.kind === 'loop');
+      const spring = part.kind === 'zigzag' && springLike(pts);
+      const kind = part.kind === 'zigzag' && !spring ? 'line' : part.kind;
+      const sk = makeSkin(kind, serial, pts.length, kind === 'loop');
       let lastT = 0;
       for (let k = 0; k < pts.length; k++) {
         sk.dx[k] = pts[k].x;
@@ -111,8 +131,8 @@ export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[], gr
       };
       const reuse = (x: number, y: number) => prevEnd >= 0 && F.hypot(P.x[prevEnd] - x, P.y[prevEnd] - y) < sp * 0.35;
 
-      if (part.kind === 'line' || part.kind === 'loop') {
-        const closed = part.kind === 'loop';
+      if (kind === 'line' || kind === 'loop') {
+        const closed = kind === 'loop';
         const rs = resample(pts, sp, closed);
         if (rs.length < 2 && !closed) {
           // a dot: one particle
@@ -149,7 +169,7 @@ export function buildBodies(w: World, strokes: readonly (readonly PenPt[])[], gr
           if (pi === cl.parts.length - 1) ends.push(pid[pid.length - 1]);
         }
         prevEnd = closed ? pid[0] : pid[pid.length - 1];
-      } else if (part.kind === 'zigzag') {
+      } else if (spring) {
         const a0 = pts[0],
           b0 = pts[pts.length - 1];
         let a: number;

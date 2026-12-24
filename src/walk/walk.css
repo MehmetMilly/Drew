@@ -103,29 +103,38 @@ canvas#page {
   text-shadow: 0 2px 10px rgba(10, 8, 30, 0.45);
 }
 .icon {
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   display: grid;
   place-items: center;
 }
-.icon svg {
-  width: 34px;
-  height: 34px;
+.ico {
   overflow: visible;
+  display: block;
+  flex: none;
 }
-.icon:active svg {
-  transform: scale(0.88);
-}
-.icon svg * {
-  stroke: var(--paper);
-  stroke-width: 10;
+.ico path {
+  fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
-  fill: none;
 }
-.icon svg .i {
-  stroke: var(--ink);
-  stroke-width: 4.4;
+.ico .o {
+  stroke: transparent;
+  stroke-width: 10;
+}
+.ico .i {
+  stroke: currentColor;
+  stroke-width: 4;
+}
+.icon .ico .o {
+  stroke: var(--paper);
+}
+.i-star .i,
+.i-play .i {
+  fill: currentColor;
+}
+.icon:active .ico {
+  transform: scale(0.86);
 }
 .pause {
   position: absolute;
@@ -166,16 +175,16 @@ canvas#page {
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(var(--t) + 5vh);
+  top: calc(var(--t) + 6vh);
   text-align: center;
-  transition: opacity 340ms, transform 500ms var(--out);
+  transition: opacity 260ms, transform 420ms var(--out);
 }
 .title.off {
   opacity: 0;
   transform: translateY(-40px);
-  pointer-events: none;
 }
-.title h1 {
+.title h1,
+.logo {
   margin: 0;
   font-family: 'Gochi Hand', cursive;
   font-weight: 400;
@@ -183,6 +192,825 @@ canvas#page {
   line-height: 0.8;
 }
 .title p {
-  margin: 14px 0 0;
+  margin: 14px 18px 0;
   font-size: clamp(23px, 6.4vw, 31px);
+}
+.title .ask {
+  font-family: 'Gochi Hand', cursive;
+  font-size: clamp(34px, 10vw, 52px);
+  line-height: 1.02;
+  margin-top: 9vh;
+}
+.title .ask b {
+  display: block;
+  font-weight: 400;
+  font-family: 'Patrick Hand', sans-serif;
+  font-size: 0.62em;
+  margin-top: 12px;
+}
+.night .title,
+.night .logo,
+.night .stat {
+  color: var(--paper);
+}
+.under .ico {
+  color: var(--gold);
+  display: inline-block;
+  vertical-align: -3px;
+}
+.under .ico .o {
+  stroke: var(--ink);
+  stroke-width: 9;
+}
+.under {
+  opacity: 1;
+  font-size: 23px;
+}
+.under.done {
+  animation: bump 400ms var(--pop);
+}
+
+/* ---- buttons: a slab of paper with a felt-tip edge; it sinks when pressed */
+#ui .btn {
+  --fill: var(--paper);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 20px;
+  color: var(--ink);
+  background: var(--fill);
+  border: 4px solid var(--ink);
+  border-radius: 22px 18px 24px 17px / 18px 24px 17px 22px;
+  box-shadow: 0 6px 0 var(--ink);
+  font-family: 'Gochi Hand', cursive;
+  font-size: 29px;
+  line-height: 1;
+  white-space: nowrap;
+  transition: transform 90ms, box-shadow 90ms;
+}
+#ui .btn:active {
+  transform: translateY(5px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+#ui .btn.main {
+  --fill: var(--gold);
+  flex: 1;
+}
+#ui .btn.round {
+  flex: none;
+  width: 62px;
+  padding: 0;
+}
+#ui .btn.small {
+  min-height: 46px;
+  width: 50px;
+  border-width: 3px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+#ui .btn.love.on {
+  --fill: #ffa6c1;
+}
+#ui .btn.love.on .i {
+  fill: currentColor;
+}
+.row {
+  display: flex;
+  gap: 12px;
+  margin-top: 18px;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #7fb2e5;
+  outline-offset: 3px;
+}
+
+/* ---- sheets of paper */
+.wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  transition: background 220ms;
+}
+.wrap.shade.in {
+  background: rgba(27, 22, 40, 0.42);
+  pointer-events: auto;
+}
+.sheet {
+  position: relative;
+  box-sizing: border-box;
+  width: min(100% - 20px, 460px);
+  margin-bottom: calc(max(10px, env(safe-area-inset-bottom)));
+  max-height: calc(100% - var(--t) - 30px);
+  padding: 20px 18px 22px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 4px solid var(--ink);
+  border-radius: 30px 24px 28px 22px / 24px 30px 22px 28px;
+  transform: translateY(calc(100% + 60px)) rotate(1.4deg);
+  transition: transform 210ms cubic-bezier(0.5, 0, 0.9, 0.5);
+}
+.wrap.in .sheet {
+  transform: none;
+  pointer-events: auto;
+  transition: transform 380ms cubic-bezier(0.2, 1.25, 0.4, 1);
+}
+.calm .sheet,
+.calm .wrap.in .sheet {
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
+}
+.sheet h2 {
+  margin: 0;
+  font-family: 'Gochi Hand', cursive;
+  font-weight: 400;
+  font-size: 42px;
+  line-height: 1;
+}
+
+/* ---- the end of a walk */
+.over {
+  text-align: center;
+  padding-top: 14px;
+}
+.far {
+  font-family: 'Gochi Hand', cursive;
+  font-size: clamp(74px, 23vw, 104px);
+  line-height: 0.86;
+  font-variant-numeric: tabular-nums;
+}
+.far small {
+  font-size: 0.55em;
+}
+.why {
+  font-size: 25px;
+  margin-top: 2px;
+}
+.was {
+  position: absolute;
+  right: 18px;
+  top: 14px;
+  font-size: 19px;
+  opacity: 0.62;
+}
+.stampbest {
+  position: absolute;
+  right: 8px;
+  top: -30px;
+  padding: 5px 12px 3px;
+  font-family: 'Gochi Hand', cursive;
+  font-size: 33px;
+  line-height: 1;
+  color: #2fa84f;
+  border: 4px solid #2fa84f;
+  border-radius: 10px;
+  background: rgba(255, 253, 246, 0.94);
+  transform: rotate(9deg);
+  animation: slam 300ms 420ms cubic-bezier(0.4, 0, 0.6, 1) both;
+}
+@keyframes slam {
+  0% {
+    opacity: 0;
+    transform: rotate(18deg) scale(2.6);
+  }
+  70% {
+    opacity: 1;
+    transform: rotate(9deg) scale(0.92);
+  }
+  100% {
+    transform: rotate(9deg) scale(1);
+  }
+}
+.cast {
+  display: flex;
+  gap: 2px;
+  margin: 12px -18px 0;
+  padding: 6px 18px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.cast::-webkit-scrollbar {
+  display: none;
+}
+.who {
+  position: relative;
+  flex: none;
+  width: 80px;
+  animation: hop 420ms calc(200ms + var(--k) * 55ms) var(--pop) both;
+}
+.who:first-child {
+  margin-left: auto;
+}
+.who:last-child {
+  margin-right: auto;
+}
+.who canvas {
+  display: block;
+  margin: 0 auto -2px;
+  transition: opacity 160ms, transform 160ms;
+}
+.who .nm {
+  display: block;
+  border-top: 4px solid var(--ink);
+  font-size: 17px;
+  line-height: 1.25;
+  padding: 3px 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who .tag {
+  position: absolute;
+  right: 4px;
+  top: 0;
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 3px solid var(--ink);
+  transform: scale(0);
+  transition: transform 220ms var(--pop);
+}
+.who .tag .i {
+  stroke-width: 5;
+}
+.who.stays .tag {
+  transform: none;
+}
+.who:not(.stays):has(.tag) canvas {
+  opacity: 0.45;
+}
+@keyframes hop {
+  0% {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-9px);
+  }
+}
+.hintline {
+  font-size: 17px;
+  opacity: 0.6;
+  margin-top: 5px;
+}
+.ends {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 19px;
+}
+.ends i:not(.crayon) {
+  width: 13px;
+  height: 22px;
+  border: 3px solid var(--ink);
+  border-radius: 7px 7px 3px 3px;
+  opacity: 0.3;
+}
+.ends i.on {
+  background: var(--c);
+  opacity: 1;
+}
+.ends i.new {
+  animation: hop 380ms 650ms var(--pop) both;
+}
+.ends.won {
+  font-family: 'Gochi Hand', cursive;
+  font-size: 27px;
+  animation: hop 420ms 600ms var(--pop) both;
+}
+.crayon {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 34px;
+  background: linear-gradient(var(--d) 0 9px, var(--ink) 9px 12px, var(--c) 12px);
+  border: 3px solid var(--ink);
+  border-radius: 9px 9px 3px 3px;
+  transform: rotate(14deg);
+  margin: 0 5px;
+}
+#ui .btn.wind {
+  position: absolute;
+  left: 50%;
+  top: -76px;
+  transform: translateX(-50%);
+  --fill: #bfe3ff;
+}
+#ui .btn.wind:active {
+  transform: translate(-50%, 5px);
+}
+
+/* ---- Home */
+.dash,
+.bandbar {
+  position: absolute;
+  inset: 0;
+  transition: opacity 240ms;
+}
+.dash.off,
+.bandbar.off {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 160ms, visibility 0s 160ms;
+}
+#ui .dash.off button,
+#ui .bandbar.off button {
+  pointer-events: none;
+}
+.dtop {
+  position: absolute;
+  left: calc(var(--l) - 6px);
+  right: calc(var(--r) - 6px);
+  top: calc(var(--t) - 4px);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.dtop .icon .ico {
+  width: 42px !important;
+  height: 42px !important;
+}
+.logo {
+  font-size: clamp(88px, 26vw, 150px);
+  margin-top: 12px;
+}
+.stat {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--t) + clamp(88px, 26vw, 150px) * 1.0);
+  text-align: center;
+  font-size: 24px;
+}
+.stat b {
+  font-family: 'Gochi Hand', cursive;
+  font-weight: 400;
+  font-size: 1.25em;
+}
+.dlow {
+  position: absolute;
+  left: var(--l);
+  right: var(--r);
+  bottom: calc(var(--b) + 12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  max-width: 480px;
+  margin: 0 auto;
+  transition: transform 260ms var(--out), opacity 200ms;
+}
+.dash.low .dlow {
+  transform: translateY(140px);
+  opacity: 0;
+}
+#ui .go {
+  min-height: 84px;
+  font-size: 50px;
+  transform: rotate(-1.2deg);
+  box-shadow: 0 8px 0 #a97e0c;
+  border-color: var(--paper);
+}
+#ui .go:active {
+  transform: rotate(-1.2deg) translateY(6px);
+  box-shadow: 0 2px 0 #a97e0c;
+}
+#ui .side {
+  width: 78px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  color: var(--paper);
+  font-size: 20px;
+}
+#ui .side:active .ico {
+  transform: scale(0.88);
+}
+.bandbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 12px;
+  padding: 0 var(--r) calc(var(--b) + 18px) var(--l);
+  box-sizing: border-box;
+}
+#ui .bandbar .btn {
+  border-color: var(--paper);
+  box-shadow: 0 6px 0 #57506b;
+}
+#ui .bandbar .main {
+  max-width: 230px;
+}
+.toast {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  max-width: 84vw;
+  padding: 10px 18px;
+  background: var(--paper);
+  border: 4px solid var(--ink);
+  border-radius: 18px 15px 20px 14px;
+  font-size: 23px;
+  line-height: 1.15;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, 0);
+}
+.toast.show {
+  animation: toast 2.6s var(--out) both;
+}
+@keyframes toast {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 16px) rotate(-2deg);
+  }
+  9%,
+  84% {
+    opacity: 1;
+    transform: translate(-50%, 0) rotate(-1deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+
+/* ---- someone's card */
+.dhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.name {
+  font-family: 'Gochi Hand', cursive;
+  font-size: 46px;
+  line-height: 1;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-bottom: 3px dashed rgba(27, 27, 31, 0.25);
+  border-radius: 0;
+  padding: 0 2px;
+  max-width: 74%;
+  min-width: 0;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 8px;
+  font-size: 21px;
+}
+.facts span + span {
+  opacity: 0.66;
+}
+#ui .btn.bye {
+  border-color: transparent;
+  box-shadow: none;
+  opacity: 0.5;
+}
+#ui .btn.bye.ask {
+  width: auto;
+  padding: 0 12px;
+  opacity: 1;
+  font-size: 21px;
+  border-color: var(--ink);
+}
+
+/* ---- post */
+.letter {
+  font-size: 25px;
+  line-height: 1.25;
+  padding: 24px 24px 22px;
+  background: repeating-linear-gradient(var(--paper) 0 33px, #cfe0ee 33px 35px);
+}
+.letter p {
+  margin: 0 0 8px;
+  max-width: 92%;
+}
+.letter p:first-of-type {
+  max-width: 62%;
+  min-height: 66px;
+}
+.letter .today b {
+  font-weight: 400;
+  background: linear-gradient(transparent 55%, rgba(242, 194, 48, 0.75) 55% 92%, transparent 92%);
+}
+.letter .sig {
+  font-family: 'Gochi Hand', cursive;
+  font-size: 32px;
+  text-align: right;
+  max-width: none;
+}
+.stampy {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  padding: 3px;
+  background: #fff;
+  border: 3px dotted var(--ink);
+  transform: rotate(4deg);
+}
+.stampy canvas {
+  display: block;
+}
+.gift {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+}
+.gift span {
+  margin-left: 8px;
+}
+
+/* ---- pause, settings */
+.pausecard {
+  text-align: center;
+}
+.togs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 18px;
+}
+#ui .btn.tog {
+  opacity: 0.55;
+  text-decoration: line-through;
+  text-decoration-thickness: 4px;
+}
+#ui .btn.tog.on {
+  opacity: 1;
+  text-decoration: none;
+  --fill: #cfeccb;
+}
+.links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+#ui .link {
+  font-size: 20px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  opacity: 0.75;
+  padding: 8px 4px;
+}
+.credits p {
+  margin: 10px 0 0;
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+/* ---- Field Guide and crayons */
+.book {
+  display: flex;
+  flex-direction: column;
+  height: calc(100% - var(--t) - 20px);
+  padding-bottom: 0;
+}
+.book.boxy {
+  height: auto;
+  max-height: calc(100% - var(--t) - 20px);
+}
+.boxy .ends {
+  justify-content: flex-start;
+  margin-top: 4px;
+}
+.bookhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.count {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 21px;
+  margin: 2px 0 6px;
+}
+.count b {
+  font-family: 'Gochi Hand', cursive;
+  font-weight: 400;
+  font-size: 34px;
+}
+.bar {
+  flex: 1;
+  height: 15px;
+  margin-left: 8px;
+  border: 3px solid var(--ink);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  width: calc(var(--u) * 100%);
+  background: var(--c);
+}
+.pages {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -18px;
+  padding: 0 14px 20px;
+  touch-action: pan-y;
+  scrollbar-width: none;
+}
+.pages h3 {
+  margin: 20px 4px 8px;
+  font-family: 'Gochi Hand', cursive;
+  font-weight: 400;
+  font-size: 29px;
+  line-height: 1;
+}
+.pages h3 small {
+  font-family: 'Patrick Hand', sans-serif;
+  font-size: 18px;
+  opacity: 0.6;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 10px 6px;
+}
+.cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 112px;
+  font-size: 17px !important;
+  line-height: 1.1 !important;
+}
+.cell span {
+  padding-top: 4px;
+}
+.cell .blank {
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  font: 34px 'Gochi Hand', cursive;
+  color: rgba(27, 27, 31, 0.28);
+  border: 3px dashed rgba(27, 27, 31, 0.24);
+  border-radius: 50% 46% 52% 48%;
+}
+.cell:not(.got) span {
+  opacity: 0.6;
+}
+.cell.wish .blank {
+  border: 4px solid var(--ink);
+  background: var(--gold);
+  color: var(--ink);
+}
+.cell.wish span {
+  opacity: 1;
+}
+.foot {
+  margin: 0 -18px;
+  padding: 11px 16px 14px;
+  border-top: 4px solid var(--ink);
+  font-size: 20px;
+  text-align: center;
+}
+.foot .ico {
+  display: inline-block;
+  vertical-align: -5px;
+  color: var(--gold);
+}
+.foot .ico .o {
+  stroke: var(--ink);
+  stroke-width: 8;
+}
+.crayons {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px 2px;
+  padding: 14px 0;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  align-content: start;
+}
+.cr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 15px !important;
+  line-height: 1.05 !important;
+  gap: 4px;
+}
+.cr svg {
+  transition: transform 220ms var(--pop), opacity 160ms;
+}
+.cr.away svg {
+  transform: translateY(16px) rotate(8deg);
+  opacity: 0.45;
+}
+.cr.none svg {
+  filter: grayscale(1) brightness(1.5);
+  opacity: 0.35;
+}
+.cr.none span {
+  opacity: 0.5;
+}
+.deals {
+  margin: 0 -18px;
+}
+.deal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 3px solid var(--ink);
+}
+.deal .mini {
+  display: flex;
+}
+.deal .mini svg + svg {
+  margin-left: -8px;
+}
+.deal .dt {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: 17px;
+  line-height: 1.12;
+}
+.deal b {
+  font-family: 'Gochi Hand', cursive;
+  font-weight: 400;
+  font-size: 25px;
+  line-height: 1;
+}
+.deal.artbox {
+  background: var(--gold);
+}
+#ui .deal .btn {
+  min-height: 46px;
+  padding: 0 13px;
+  font-size: 23px;
+}
+
+/* ---- the scribble between two pages */
+.wipe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wipe path {
+  fill: none;
+  stroke-width: 150;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+/* ---- lying on its side */
+@media (orientation: landscape) and (max-height: 560px) {
+  #ui .go {
+    min-height: 60px;
+    font-size: 38px;
+    max-width: 220px;
+  }
+  #ui .side {
+    height: 62px;
+    font-size: 17px;
+  }
+  .title .ask {
+    margin-top: 0;
+  }
+  .title h1,
+  .logo {
+    font-size: 92px;
+  }
+  .stat {
+    top: calc(var(--t) + 88px);
+  }
+  .sheet {
+    width: min(100% - 40px, 520px);
+  }
+  .far {
+    font-size: 64px;
+  }
 }

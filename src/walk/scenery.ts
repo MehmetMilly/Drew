@@ -47,7 +47,22 @@ export function startPlace(n: number) {
   shift = ((n % PLACES.length) + PLACES.length) % PLACES.length;
 }
 
+/** Home stays where it is; only the hour changes (look-and-feel.md §9). */
+const HOURS: Record<Hour, Place> = {
+  day: { ...PLACES[0], id: 'home-day', name: 'Home', weather: 'petals' },
+  dusk: { ...PLACES[0], id: 'home-dusk', name: 'Home', sky: ['#F2A6A0', '#FFCFA8', '#FFEBC9'], hills: ['#E3BFC0', '#B79CB6', '#7F86A6'], sun: { color: '#FF9468', x: 0.2, y: 0.36, r: 66 }, cloud: '#FFE3D3', weather: 'motes' },
+  night: { ...PLACES[3], id: 'home-night', name: 'Home', sky: ['#1E2658', '#3D4487', '#7C6FAE'], hills: ['#4A4F8E', '#363C74', '#272B58'] },
+};
+export type Hour = 'day' | 'dusk' | 'night';
+export const hourNow = (h = new Date().getHours()): Hour => (h >= 21 || h < 6 ? 'night' : h >= 17 || h < 8 ? 'dusk' : 'day');
+
+let home: Place | null = null;
+export function atHome(h: Hour | null) {
+  home = h && HOURS[h];
+}
+
 export function placeAt(x: number): { a: Place; b: Place; t: number; index: number } {
+  if (home) return { a: home, b: home, t: 0, index: 0 };
   const u = Math.max(0, x) / PLACE_LEN;
   const i = Math.floor(u);
   const left = (i + 1) * PLACE_LEN - x;
@@ -82,7 +97,9 @@ function ridge(x: number, layer: number, seed: number, grows: Place['grows']): n
 function hillTile(p: Place, layer: number): HTMLCanvasElement {
   const key = p.id + layer;
   const hit = tiles.get(key);
-  if (hit) return hit;
+  if (hit) return tiles.delete(key), tiles.set(key, hit), hit;
+  // two places on screen at most, and the one just left: older ones give their memory back
+  while (tiles.size >= 9) tiles.delete(tiles.keys().next().value!);
   const c = makeCanvas(TILE_W * TILE_K, TILE_H * TILE_K);
   const g = c.getContext('2d')!;
   g.scale(TILE_K, TILE_K);

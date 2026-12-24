@@ -11,6 +11,7 @@ import { spawnEntity } from './hazards';
 import { startProps } from './props';
 import { startDamage } from './damage';
 import { dismount, guyCentre, killGuy, setMood, spawnGuy, thinkGuy, type Guy } from './littleguy';
+import { homeStep, planHome } from './home';
 import type { Pt } from './geom';
 import type { Creature } from './creature';
 import type { Body, World } from './world';
@@ -124,12 +125,9 @@ export interface WalkRun {
 
 export const metres = (w: World) => Math.max(0, Math.floor((w.walk!.far - w.walk!.startX) / WALK.metre));
 
-export function startWalk(w: World, def: WalkDef) {
-  w.land = new Land();
-  w.terrain = [];
-  w.x0 = -1e9;
-  w.x1 = 1e9;
-  const R: WalkRun = {
+/** A run before anything is laid. */
+export function blankRun(def: WalkDef): WalkRun {
+  return {
     def,
     rng: mulberry32(def.seed >>> 0 || 1),
     startX: 0,
@@ -155,6 +153,14 @@ export function startWalk(w: World, def: WalkDef) {
     seen: 0,
     log: [],
   };
+}
+
+export function startWalk(w: World, def: WalkDef) {
+  w.land = new Land();
+  w.terrain = [];
+  w.x0 = -1e9;
+  w.x1 = 1e9;
+  const R = blankRun(def);
   w.walk = R;
   w.props = startProps(w, []);
   w.props.dmg = startDamage(w, []);
@@ -384,7 +390,7 @@ const floats = (cr: Creature) => {
 };
 
 /** Launch the whole body (and whoever rides it) into a leap: `dx` px across, `up` px high. */
-function leap(w: World, cr: Creature, dx: number, up: number, cap = 900) {
+export function leap(w: World, cr: Creature, dx: number, up: number, cap = 900) {
   const P = w.P,
     g = w.guy;
   const h = WORLD.dt / WORLD.substeps;
@@ -407,6 +413,7 @@ function leap(w: World, cr: Creature, dx: number, up: number, cap = 900) {
 
 /** One creature's plan for this step of the walk. */
 export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
+  if (w.home) return planHome(w, cr, c);
   const R = w.walk!,
     b = cr.brain,
     f = cr.face,
@@ -780,6 +787,7 @@ function keepPace(w: World, cr: Creature, c: { x: number }, go: boolean) {
 const stampPhase = (w: World, b: Body) => (w.t + b.data.at) % WALK.stampEvery;
 
 export function walkStep(w: World) {
+  if (w.home) return homeStep(w);
   const R = w.walk!,
     g = w.guy!,
     P = w.P;

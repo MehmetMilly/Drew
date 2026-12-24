@@ -10,7 +10,7 @@ type Ctx = CanvasRenderingContext2D;
 
 export type Mood =
   | 'calm' | 'happy' | 'joy' | 'love' | 'proud' | 'sleepy' | 'worried' | 'scared' | 'determined'
-  | 'angry' | 'strain' | 'hurt' | 'dizzy' | 'surprised' | 'sad';
+  | 'angry' | 'strain' | 'hurt' | 'dizzy' | 'surprised' | 'sad' | 'asleep' | 'sing';
 
 interface Pose {
   /** brow heights in eye radii, negative = up; and how visible the brows are */
@@ -39,6 +39,8 @@ export const MOODS: Record<Mood, Pose> = {
   love: P(-0.3, -0.1, 0.5, 0, 0, 1, 1, 0.12, 1, 0, 1),
   proud: P(-0.25, -0.3, 0.7, 0.36, 0.05, 1, 0.8, 0, 0.9),
   sleepy: P(0, 0.12, 0.2, 0.62, 0, 1, 0.15, 0, 0.7),
+  asleep: P(0, 0.1, 0.1, 1, 0, 1, 0.1, 0.22, 0.42),
+  sing: P(-0.3, -0.15, 0.6, 0, 0, 1, 0.5, 0.35, 0.8, 0, 1),
   worried: P(-0.4, 0.1, 0.9, 0, 0, 0.85, -0.5, 0, 0.8),
   scared: P(-0.6, 0.12, 1, 0, 0, 0.58, -0.7, 0.45, 0.95),
   determined: P(0.28, -0.18, 0.9, 0.2, 0.08, 1, 0.12, 0, 0.75),

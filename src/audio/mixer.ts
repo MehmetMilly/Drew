@@ -11,7 +11,9 @@
 // Slow time (pen down) low-passes Music hard and the world/creature buses gently and
 // drops the pitch of new world one-shots. Everything is created lazily on the first
 // user gesture (unlockAudio in pencil.ts).
-import { load } from '../game/save';
+//
+// The mixer owns no settings: the page in charge calls setVolumes (sound.volumes in the walk,
+// sfx.ts from the old save on the classic page).
 
 export interface Buses {
   master: GainNode;
@@ -30,7 +32,7 @@ export interface Buses {
   worldSlow: GainNode;
 }
 
-let ctx: AudioContext | null = null;
+let ctx: BaseAudioContext | null = null;
 let B: Buses | null = null;
 let noiseBuf: AudioBuffer | null = null;
 
@@ -48,7 +50,10 @@ export const LEVEL = {
   ambience: 0.35,
 };
 
-export const audioCtx = () => ctx;
+/** Trim of the sampled music and band (score.ts, bandsound.ts) against the old synth loop. */
+export const SCORE_TRIM = 0.62;
+
+export const audioCtx = () => ctx as AudioContext | null;
 export const buses = () => B;
 
 export function noise(): AudioBuffer {
@@ -62,17 +67,14 @@ export function initAudio(): AudioContext | null {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       ctx = new AC({ latencyHint: 'interactive' });
       build(ctx);
-      const resume = () => {
-        if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {});
-      };
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) resume();
+        if (!document.hidden) resumeAudio();
       });
       // iOS puts the context in 'interrupted'; any later gesture revives it
-      addEventListener('pointerdown', resume, { passive: true });
+      addEventListener('pointerdown', resumeAudio, { passive: true });
     }
-    if (ctx.state !== 'running') void ctx.resume().catch(() => {});
-    return ctx;
+    resumeAudio();
+    return audioCtx();
   } catch (err) {
     console.warn('audio unavailable', err);
     ctx = null;
@@ -81,7 +83,25 @@ export function initAudio(): AudioContext | null {
   }
 }
 
-function build(c: AudioContext) {
+export function resumeAudio() {
+  const c = audioCtx();
+  if (c && c.state !== 'running' && c.state !== 'closed' && 'resume' in c && !offline) void c.resume().catch(() => {});
+}
+/** Stop the clock while the app is hidden (saves battery, and nothing plays on in a pocket). */
+export function suspendAudio() {
+  const c = audioCtx();
+  if (c && c.state === 'running' && !offline) void c.suspend().catch(() => {});
+}
+
+let offline = false;
+/** Render tools: run the whole engine on an OfflineAudioContext. */
+export function initOffline(c: OfflineAudioContext) {
+  offline = true;
+  ctx = c;
+  build(c);
+}
+
+function build(c: BaseAudioContext) {
   // shared white noise (2 s, mono, seeded so it is the same every run)
   noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
   const d = noiseBuf.getChannelData(0);
@@ -111,7 +131,7 @@ function build(c: AudioContext) {
   limiter.attack.value = 0.003;
   limiter.release.value = 0.12;
   const master = g(LEVEL.master);
-  master.connect(limiter).connect(c.destination);
+  master.connect(limiter).connect(g(0.92)).connect(c.destination); // room for what slips past its attack
 
   const music = g(LEVEL.music);
   const musicLP = lp(20000);
@@ -150,40 +170,49 @@ function build(c: AudioContext) {
 
 // ------------------------------------------------------------------ settings
 
-let lastSound = -1;
-let lastMusic = -1;
-let lastVoices = -1;
+export interface Volumes {
+  /** everything (0 mutes) */
+  master: number;
+  /** pencil, voices, world, interface and ambience */
+  sfx: number;
+  music: number;
+  voices: number;
+  /** trims for a page that wants another balance than the classic one */
+  pencil: number;
+  ambience: number;
+  world: number;
+}
+const vol: Volumes = { master: 1, sfx: 1, music: 1, voices: 1, pencil: 1, ambience: 1, world: 1 };
+let applied = '';
 
-/** Mute and music slider from the save settings (0 = off). Cheap; call every frame. */
-export function applyVolumes() {
+/** Live volumes, 0..1 (trims may go above). Cheap; may be called every frame, and before audio exists. */
+export function setVolumes(v: Partial<Volumes>) {
+  for (const k in v) {
+    const n = v[k as keyof Volumes];
+    if (n !== undefined && isFinite(n)) vol[k as keyof Volumes] = Math.max(0, Math.min(4, n));
+  }
   if (!ctx || !B) return;
-  const st = load().settings;
-  const snd = Math.max(0, Math.min(1, st.sound));
-  const mus = Math.max(0, Math.min(1, st.music));
-  const voi = Math.max(0, Math.min(1, st.voices ?? 1));
+  const key = `${vol.master},${vol.sfx},${vol.music},${vol.voices},${vol.pencil},${vol.ambience},${vol.world}`;
+  if (key === applied) return;
+  applied = key;
   const t = ctx.currentTime;
-  if (snd !== lastSound) {
-    lastSound = snd;
-    B.master.gain.setTargetAtTime(snd * LEVEL.master, t, 0.03);
-  }
-  if (mus !== lastMusic) {
-    lastMusic = mus;
-    B.music.gain.setTargetAtTime(mus * LEVEL.music, t, 0.05);
-  }
-  if (voi !== lastVoices) {
-    lastVoices = voi;
-    B.creatures.gain.setTargetAtTime(voi * LEVEL.creatures, t, 0.05);
-  }
+  const set = (g: GainNode, x: number) => g.gain.setTargetAtTime(x, t, 0.04);
+  set(B.master, vol.master * LEVEL.master);
+  set(B.music, vol.music * LEVEL.music);
+  set(B.pencil, vol.sfx * vol.pencil * LEVEL.pencil);
+  set(B.creatures, vol.sfx * vol.voices * LEVEL.creatures);
+  set(B.world, vol.sfx * vol.world * LEVEL.world);
+  set(B.ui, vol.sfx * LEVEL.ui);
+  set(B.ambience, vol.sfx * vol.ambience * LEVEL.ambience);
 }
 
-export function soundOn(): boolean {
-  return load().settings.sound > 0;
-}
+export const soundOn = () => vol.master > 0;
 
 // ------------------------------------------------------------------ slow time
 
 let slow = 0;
-let slowTarget = -1;
+let slowSet = -1;
+let musicSlowSet = -1;
 /** 0..1 how deep slow time is: pitch factor for new world one-shots. */
 export function slowAmount() {
   return slow;
@@ -198,15 +227,18 @@ export function worldRate() {
  * sounds low-pass gently and lose a few dB. The toy page already eases timeScale over 150 and
  * 200 ms, so following it each frame gives the specified attack and release.
  */
-export function setSlow(amount: number) {
+export function setSlow(amount: number, music = amount) {
   slow = Math.max(0, Math.min(1, amount));
   if (!ctx || !B) return;
-  if (Math.abs(slow - slowTarget) < 0.004) return;
-  slowTarget = slow;
   const t = ctx.currentTime;
   const tc = 0.035;
-  B.musicLP.frequency.setTargetAtTime(20000 * Math.pow(700 / 20000, slow), t, tc);
-  B.musicSlowG.gain.setTargetAtTime(Math.pow(10, (-10 * slow) / 20), t, tc);
+  if (Math.abs(music - musicSlowSet) >= 0.004) {
+    musicSlowSet = music;
+    B.musicLP.frequency.setTargetAtTime(20000 * Math.pow(700 / 20000, music), t, tc);
+    B.musicSlowG.gain.setTargetAtTime(Math.pow(10, (-10 * music) / 20), t, tc);
+  }
+  if (Math.abs(slow - slowSet) < 0.004) return;
+  slowSet = slow;
   B.worldLP.frequency.setTargetAtTime(20000 * Math.pow(1500 / 20000, slow), t, tc);
   B.creatLP.frequency.setTargetAtTime(20000 * Math.pow(2400 / 20000, slow), t, tc);
   B.worldSlow.gain.setTargetAtTime(Math.pow(10, (-3 * slow) / 20), t, tc);
@@ -239,11 +271,21 @@ export const pitchJitter = (amt = 0.06) => 1 + (Math.random() * 2 - 1) * amt;
 /** +-1.5 dB level jitter as a gain multiplier. */
 export const levelJitter = (db = 1.5) => dbGain((Math.random() * 2 - 1) * db);
 
-/** Stereo-pan from a world x (page is 720 wide); returns the node to connect into. */
+let viewX = 360;
+let viewW = 720;
+/** What part of the world is on screen: middle and width, world px (the old page never moves). */
+export function setPanView(x: number, w: number) {
+  viewX = x;
+  viewW = w;
+}
+/** -0.7..0.7 for a world x. */
+export const panOf = (x: number) => (isFinite(x) ? 1 : 0) && Math.max(-0.7, Math.min(0.7, ((x - viewX) / viewW) * 1.3));
+
+/** Stereo-pan from a world x; returns the node to connect into. */
 export function panTo(dest: AudioNode, x?: number): AudioNode {
   if (!ctx || x === undefined || !isFinite(x) || !ctx.createStereoPanner) return dest;
   const p = ctx.createStereoPanner();
-  p.pan.value = Math.max(-0.7, Math.min(0.7, (x / 720 - 0.5) * 1.3));
+  p.pan.value = panOf(x);
   p.connect(dest);
   return p;
 }

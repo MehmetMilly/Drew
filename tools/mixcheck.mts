@@ -1,4 +1,4 @@
-// Mix check (audio.md §7): plays real levels in headless Chromium, taps every bus with an
+// Mix check of the classic page (audio.md §7; the walk's is tools/audio-render.mts): plays real levels in headless Chromium, taps every bus with an
 // analyser and reports loudness against the targets. Loudness is unweighted RMS in dBFS
 // (close to LUFS for broadband material; not K-weighted), so treat it as a guide, not a meter.
 // Usage: npx tsx tools/mixcheck.mts
@@ -7,13 +7,13 @@ import { chromium } from '@playwright/test';
 import { drawStrokes } from './livepen';
 import { ALL_LEVELS } from '../src/levels';
 
-const server = await createServer({ server: { port: 5199, host: '127.0.0.1', hmr: false, watch: null }, logLevel: 'error' });
+const server = await createServer({ server: { port: 5209, host: '127.0.0.1', hmr: false, watch: null }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 390, height: 700 }, deviceScaleFactor: 1 });
 const errs: string[] = [];
 page.on('pageerror', (e) => errs.push(String(e)));
-await page.goto('http://127.0.0.1:5199/');
+await page.goto('http://127.0.0.1:5209/classic.html');
 await page.waitForFunction(() => (window as any).drew);
 await page.mouse.click(5, 5); // a gesture: audio unlocks on the first touch
 

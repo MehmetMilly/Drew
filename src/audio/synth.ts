@@ -2,7 +2,7 @@
 // stamp and stings, plus the continuous loops (boulder rumble, crusher grind, bomb fuse hiss,
 // room tone). Every one-shot takes a world x for panning and follows the slow-time pitch
 // (worldRate) so a sound that fires while the pen is down comes out low and heavy.
-import { audioCtx, buses, budget, duck, noise, panTo, pitchJitter, rnd, worldRate, type Buses } from './mixer';
+import { audioCtx, buses, budget, duck, noise, panOf, panTo, pitchJitter, rnd, worldRate, type Buses } from './mixer';
 import { playSample } from './samples';
 
 type Env = { c: AudioContext; b: Buses };
@@ -612,7 +612,7 @@ export function makeLoop(
     update(a, b2 = 0, x) {
       if (dead) return;
       const t = c.currentTime;
-      if (pan && x !== undefined) pan.pan.setTargetAtTime(Math.max(-0.7, Math.min(0.7, (x / 720 - 0.5) * 1.3)), t, 0.05);
+      if (pan && x !== undefined) pan.pan.setTargetAtTime(panOf(x), t, 0.05);
       src.playbackRate.setTargetAtTime(bus === 'world' ? worldRate() : 1, t, 0.05);
       upd(a, b2, t);
     },

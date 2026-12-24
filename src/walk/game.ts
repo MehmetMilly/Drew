@@ -1,19 +1,20 @@
 // The Long Walk on screen (design.md §12): the camera, the pen, time that nearly stops while you
 // draw, births, and everything that gets shouted. The rules are in sim/walk.ts.
-import { BODY, WALK, WALKVIEW, WORLD } from '../tuning';
+import { META, WALK, WALKVIEW, WORLD } from '../tuning';
 import { World, type SimEvent } from '../sim/world';
 import { metres, startWalk, type Friend, type Hurdle, type WalkDef, type WalkRun } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
 import type { Creature } from '../sim/creature';
-import { mulberry32 } from '../sim/rng';
+import { NAMES } from '../sim/names';
 import type { LivePt } from '../input/pen';
 import { strokeWidths, type WetStroke } from '../game/ink';
 import { crayon } from '../render/crayons';
 import { crayonShape } from './ground';
 import { WalkPainter } from './paint';
-import { placeAt, type View } from './scenery';
+import { atHome, placeAt, type View } from './scenery';
 import type { Screen } from './screen';
 import { Says, verdict } from './says';
+import { aThing } from './things';
 
 type Pt = { x: number; y: number };
 
@@ -22,7 +23,27 @@ export interface Drawn {
   strokes: Pt[][];
   color: number;
   label: string | null;
+  p: number;
+  temper: Creature['temper'];
+  /** where it got hurt, in the coordinates of `strokes` */
+  scars: [number, number][];
+  /** creature id in the world */
   id: number;
+  /** metres walked when it was born, and how far it came along */
+  at: number;
+  went: number;
+  /** someone from Home: their id there */
+  home: string | null;
+  /** it has a body worth keeping (not just a line across a hole) */
+  somebody: boolean;
+}
+
+export interface Companion extends Friend {
+  id: string;
+  label: string | null;
+  p: number;
+  temper?: Creature['temper'];
+  scars: [number, number][];
 }
 
 export interface RunEnd {
@@ -30,7 +51,7 @@ export interface RunEnd {
   cause: string;
   time: number;
   /** everyone the player drew this walk, in order, with whether they were still going at the end */
-  cast: (Drawn & { alive: boolean })[];
+  cast: (Drawn & { alive: boolean; wished: boolean })[];
   /** rescued strangers: indices into def.friends */
   rescued: number[];
   crayons: number;
@@ -47,7 +68,9 @@ export interface WalkHooks {
   pen(speed: number): void;
   dry(): void;
   frame(w: World, scale: number): void;
-  guess(strokes: Pt[][]): { label: string; p: number } | null;
+  guess(strokes: Pt[][]): { label: string; p: number }[];
+  /** he got the thing he asked for */
+  granted(thing: string): void;
 }
 
 const DT = WORLD.dt;
@@ -92,7 +115,14 @@ export class WalkGame {
   private inkShown = 1;
   private inkLow = 0;
   private stuckShownFor = 0;
-  private carry: Friend | null = null;
+  private carry: Companion | null = null;
+  /** the thing he is asking for */
+  wish: string | null = null;
+  /** names already in use, at Home and on this walk */
+  taken = new Set<string>();
+  private wished = new Set<number>();
+  /** particle → whose it is and where it sat in their drawing */
+  private grain = new Map<number, { d: Drawn; x: number; y: number }>();
 
   constructor(
     private s: Screen,
@@ -102,6 +132,13 @@ export class WalkGame {
     this.start({ seed: 1 });
   }
 
+  get drawing() {
+    return !!this.live || this.wet.length > 0;
+  }
+  get metresNow() {
+    return this.lastM;
+  }
+
   get color() {
     return this.box[this.colorAt % this.box.length];
   }
@@ -109,7 +146,10 @@ export class WalkGame {
     this.colorAt++;
   }
 
-  start(def: WalkDef, carry: Friend | null = null) {
+  start(def: WalkDef, carry: Companion | null = null) {
+    atHome(null);
+    this.grain.clear();
+    this.wished.clear();
     this.world = new World({ floor: false, wide: 3200, seed: def.seed });
     startWalk(this.world, def);
     this.R = this.world.walk!;
@@ -149,13 +189,35 @@ export class WalkGame {
     this.bring(f, -150);
   }
 
-  private bring(f: Friend, x: number) {
+  /** Note where every bit of it sits in the drawing, so wounds can be found again at Home. */
+  private remember(cr: Creature, d: Drawn, ox: number, oy: number) {
+    this.cast.push(d);
+    for (const i of cr.ids) this.grain.set(i, { d, x: this.world.P.x[i] - ox, y: this.world.P.y[i] - oy });
+  }
+
+  private wound(x: number, y: number) {
+    const P = this.world.P;
+    let best = null as { d: Drawn; x: number; y: number } | null,
+      bd = 26;
+    for (const [i, q] of this.grain) {
+      const d = Math.hypot(P.x[i] - x, P.y[i] - y);
+      if (d < bd) (bd = d), (best = q);
+    }
+    if (!best) return;
+    const S = best.d.scars;
+    if (S.length < 6 && !S.some((s) => Math.hypot(s[0] - best!.x, s[1] - best!.y) < 34)) S.push([Math.round(best.x), Math.round(best.y)]);
+  }
+
+  private bring(f: Companion, x: number) {
     const y = this.world.land!.y(x);
     const made = this.world.addStrokes(f.strokes.map((s) => s.map((p, k) => ({ x: x + p.x, y: y - 8 + p.y, t: k * 0.01 }))), 0, f.color, true);
     const cr = made[0];
     if (!cr) return;
     cr.name = cr.firstName = f.name;
-    this.cast.push({ name: f.name, strokes: f.strokes, color: f.color, label: null, id: cr.id });
+    if (f.temper) cr.temper = f.temper;
+    if (f.scars.length) this.painter.creatures.patch(cr, f.scars.map(([sx, sy]) => ({ x: x + sx, y: y - 8 + sy })));
+    this.remember(cr, { name: f.name, strokes: f.strokes, color: f.color, label: f.label, p: f.p, temper: cr.temper, scars: f.scars.slice(), id: cr.id, at: 0, went: 0, home: f.id, somebody: true }, x, y - 8);
+    this.idle = false;
     this.painter.fx.burst(x, y - 30, 16, '#fff', { shape: 'puff', r: 9, g: -40, speed: 160 });
   }
 
@@ -342,16 +404,27 @@ export class WalkGame {
     this.hooks.dry();
     for (const cr of made) {
       const o = w.centroid(cr);
+      if (this.taken.has(cr.firstName)) cr.firstName = cr.name = this.freeName(cr);
+      this.taken.add(cr.firstName);
       fx.ring(o.x, o.y, Math.max(80, cr.stats.size * 0.8), c.fill, 0.5);
       fx.burst(o.x, o.y, first ? 44 : 22, [c.fill, c.deep, c.fill], { speed: 620, r: 8, life: 0.9, spread: cr.stats.size * 0.3, up: 200, back: true });
-      const g0 = this.hooks.guess(cr.strokes);
-      const label = g0 && g0.p > 0.16 ? g0.label : null;
-      this.cast.push({ name: cr.firstName, strokes: homeStrokes(cr.strokes), color, label, id: cr.id });
-      const laid = false;
-      this.painter.plates.push({ cr: cr.id, title: cr.firstName, sub: verdict(label, g0?.p ?? 0, Math.random()), t0: this.now + 0.16, life: first ? 2.8 : 2, tilt: (Math.random() - 0.5) * 0.14 });
+      const seen = this.hooks.guess(cr.strokes);
+      const hit = this.wish ? seen.slice(0, META.wishTop).find((q) => q.label === this.wish && q.p >= META.wishP) : undefined;
+      const top = hit ?? seen[0];
+      const label = top && (hit || top.p > META.sure) ? top.label : null;
+      const box = bounds(cr.strokes);
+      this.remember(cr, { name: cr.firstName, strokes: homeStrokes(cr.strokes), color, label, p: top?.p ?? 0, temper: cr.temper, scars: [], id: cr.id, at: metres(w), went: 0, home: null, somebody: cr.rooms.length > 0 || cr.strokes.length > 1 || cr.lumps.length > 0 }, box.cx, box.y1);
+      this.painter.plates.push({ cr: cr.id, title: cr.firstName, sub: hit ? `${aThing(hit.label)}! just what he wanted` : verdict(label, top?.p ?? 0, Math.random()), t0: this.now + 0.16, life: first ? 2.8 : 2, tilt: (Math.random() - 0.5) * 0.14 });
       if (this.painter.plates.length > 1) this.painter.plates.shift();
       if (first) this.birthCam = { cr: cr.id, t0: this.now, life: 1.25, zoom: 0.62 };
-      if (w.guy?.alive && !laid) this.guySays(this.says.meet(label), first ? 0.75 : 0.35);
+      if (hit) {
+        this.wished.add(cr.id);
+        this.R.ink = Math.min(WALK.inkMax, this.R.ink + META.wishInk);
+        fx.burst(o.x, o.y, 30, ['#F2C230', '#FFE08A', '#FFFFFF'], { shape: 'star', r: 10, speed: 560, up: 280, life: 1.2 });
+        cr.face.happy = 1.5;
+        this.hooks.granted(hit.label);
+      }
+      if (w.guy?.alive) this.guySays(hit ? this.says.line('wished') : this.says.meet(label), first ? 0.75 : 0.35);
     }
     if (made.length) {
       this.nextColor();
@@ -362,6 +435,15 @@ export class WalkGame {
   }
 
   // ----------------------------------------------------------------- shouting
+
+  /** Nobody shares a name with someone at Home. */
+  private freeName(cr: Creature): string {
+    for (let k = 1; k < NAMES.length; k++) {
+      const n = NAMES[(cr.seed + k * 7) % NAMES.length];
+      if (!this.taken.has(n)) return n;
+    }
+    return `${cr.firstName} II`;
+  }
 
   guySays(text: string, wait = 0) {
     const w = this.world;
@@ -375,7 +457,9 @@ export class WalkGame {
     P.fx.say('cr' + cr.id, text, () => {
       if (!cr.alive) return null;
       const h = P.creatures.look(cr).hv;
-      return { x: h.hx, y: h.hy - h.r - 26 };
+      if (h.hx || h.hy) return { x: h.hx, y: h.hy - h.r - 26 };
+      const c = this.world.centroid(cr); // not painted yet
+      return { x: c.x, y: c.y - 50 };
     }, { wait, color: '#1B1B1F' });
   }
 
@@ -399,6 +483,9 @@ export class WalkGame {
           break;
         case 'letgo':
           if (cr) this.creatureSays(cr, S.line('letgo'));
+          break;
+        case 'tear':
+          this.wound(x, y);
           break;
         case 'graft':
           if (cr) this.creatureSays(cr, S.line('graft')), fx.burst(x || w.centroid(cr).x, w.centroid(cr).y, 12, crayon(cr.color).fill, { speed: 240 });
@@ -514,7 +601,7 @@ export class WalkGame {
       R = this.R,
       P = this.painter;
     if (this.paused) dt = 0;
-    const drawing = !!this.live || this.wet.length > 0;
+    const drawing = this.drawing;
     const dryFor = this.cast.length ? WALKVIEW.dry : WALKVIEW.dryFirst;
     if (!this.live && this.wet.length && now - this.lastUp > dryFor) this.birth();
 
@@ -569,6 +656,7 @@ export class WalkGame {
     if (m !== this.lastM) {
       if (m > this.lastM) R.ink = Math.min(WALK.inkMax, R.ink + (m - this.lastM) * WALK.inkPerMetre);
       this.lastM = m;
+      for (const c of this.cast) if (w.creatures[c.id]?.alive) c.went = Math.max(0, m - c.at);
       this.hooks.metres(m);
     }
     for (const s of this.painter.creatures.takeSpills()) this.painter.fx.splat(s.x, Math.min(s.y + 60, w.land!.floor(s.x)), 22 + 8 * s.n, crayon(s.color).fill), this.painter.fx.burst(s.x, s.y, 14, crayon(s.color).fill, { speed: 300, r: 7 });
@@ -585,7 +673,7 @@ export class WalkGame {
         metres: m,
         cause: R.cause,
         time: w.t,
-        cast: this.cast.map((c) => ({ ...c, alive: !!w.creatures[c.id]?.alive })),
+        cast: this.cast.map((c) => ({ ...c, alive: !!w.creatures[c.id]?.alive, wished: this.wished.has(c.id) })),
         rescued: [...R.rescued.values()],
         crayons: this.crayons,
         best: m > this.best,
@@ -749,6 +837,14 @@ const lenOf = (p: Pt[]) => {
   return L;
 };
 
+function bounds(strokes: Pt[][]) {
+  let x0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const s of strokes) for (const p of s) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
+  return { cx: (x0 + x1) / 2, y1 };
+}
+
 /** A drawing kept for later: feet at y = 0, centred on x = 0, whole pixels. */
 export function homeStrokes(strokes: Pt[][]): Pt[][] {
   let x0 = Infinity,
@@ -767,5 +863,4 @@ export function homeStrokes(strokes: Pt[][]): Pt[][] {
     return out;
   });
 }
-void BODY;
-void mulberry32;
+

@@ -62,7 +62,7 @@ export class WalkPainter {
     this.rub = null;
   }
 
-  draw(g: Ctx, v: View, o: { alpha: number; t: number; dt: number; base: number; wet: WetStroke[]; wetDry: number; color: number; overlay?: (g: Ctx) => void }) {
+  draw(g: Ctx, v: View, o: { alpha: number; t: number; dt: number; base: number; wet: WetStroke[]; wetDry: number; color: number; overlay?: (g: Ctx) => void; back?: (g: Ctx) => void; mood?: (cr: Creature) => Mood | null }) {
     const w = this.w,
       R = w.walk as WalkRun;
     const frame = boilFrame(o.t);
@@ -81,6 +81,8 @@ export class WalkPainter {
     this.wind(g, v, o.t);
     for (const p of this.planes) drawPlane(g, p.x, p.y, o.t);
 
+    o.back?.(g);
+    const feel = (cr: Creature) => ({ alpha: o.alpha, realT: o.t, dt: o.dt, frame, rest: o.mood?.(cr) ?? strolling(cr) });
     const guy = w.guy;
     const eye = this.guy.head.x || !guy ? this.guy.head : { x: 0, y: 0 };
     const seen = (cr: Creature) => {
@@ -93,16 +95,18 @@ export class WalkPainter {
     live.sort((a, b) => order(a) - order(b) || a.id - b.id);
     this.fx.draw(g, true);
     for (const cr of live) this.shadow(g, cr, o.alpha);
-    for (const cr of live) if (!cr.bridge && order(cr) < 2) this.creatures.draw(g, cr, { alpha: o.alpha, realT: o.t, dt: o.dt, frame, rest: strolling(cr) });
-    for (const cr of live) if (cr.bridge) this.creatures.draw(g, cr, { alpha: o.alpha, realT: o.t, dt: o.dt, frame, rest: strolling(cr) });
+    for (const cr of live) if (!cr.bridge && order(cr) < 2) this.creatures.draw(g, cr, feel(cr));
+    for (const cr of live) if (cr.bridge) this.creatures.draw(g, cr, feel(cr));
     drawActors(g, w, R, v, { alpha: o.alpha, t: o.t, frame, eye });
-    for (const cr of live) if (order(cr) === 2) this.creatures.draw(g, cr, { alpha: o.alpha, realT: o.t, dt: o.dt, frame, rest: strolling(cr) });
+    for (const cr of live) if (order(cr) === 2) this.creatures.draw(g, cr, feel(cr));
     if (guy) this.guy.draw(g, w, guy, { alpha: o.alpha, t: o.t, dt: o.dt, frame, act: this.guyAct, wind: this.windAt(this.guy.head.x) });
     this.water(g, v, o.t, true);
     this.fx.draw(g);
 
-    drawBlank(g, w, R, v, o.t);
-    this.rub = drawEraser(g, R, v, o.t, eye, o.base);
+    if (!w.home) {
+      drawBlank(g, w, R, v, o.t);
+      this.rub = drawEraser(g, R, v, o.t, eye, o.base);
+    }
     o.overlay?.(g);
     this.wetInk(g, o.wet, o.wetDry, o.color, o.t);
     this.drawPlates(g, v, o.alpha, o.t);
