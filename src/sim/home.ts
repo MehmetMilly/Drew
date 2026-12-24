@@ -213,6 +213,14 @@ function roomAt(w: World, cr: Creature, others: Creature[], x: number): number {
   return others.reduce((m, o) => Math.min(m, Math.abs(w.centroid(o).x - x) - (o.stats.w + cr.stats.w) * 0.4), 400);
 }
 
+/** The middle of what is seen of somebody: a horse's weight is not where its face is. */
+function midOf(w: World, cr: Creature): number {
+  let x0 = Infinity,
+    x1 = -Infinity;
+  for (const i of cr.ids) (x0 = Math.min(x0, w.P.x[i])), (x1 = Math.max(x1, w.P.x[i]));
+  return (x0 + x1) / 2;
+}
+
 export function planHome(w: World, cr: Creature, c: { x: number; y: number }) {
   const H = w.home!,
     b = cr.brain;
@@ -228,8 +236,9 @@ export function planHome(w: World, cr: Creature, c: { x: number; y: number }) {
     H.doing.delete(cr.id);
     return;
   }
-  const spot = H.stage?.get(cr.id);
-  if (spot !== undefined) {
+  const place = H.stage?.get(cr.id);
+  if (place !== undefined) {
+    const spot = place - (midOf(w, cr) - c.x);
     cr.push = 1.3;
     b.targetX = Math.abs(spot - c.x) < 12 ? c.x : spot;
     return;
@@ -336,6 +345,16 @@ export function homeStep(w: World) {
       if (hold.cr >= 0) w.creatures[hold.cr].leapUntil = 0;
     }
   }
+  // the band: hopping to the beat wanders, so each is drawn gently back to its own place
+  if (H.stage)
+    for (const [id, spot] of H.stage) {
+      const cr = w.creatures[id];
+      if (!cr?.alive || hold?.cr === id) continue;
+      const dx = spot - midOf(w, cr);
+      if (Math.abs(dx) > 260 || Math.abs(dx) < 3) continue;
+      const by = Math.max(-HOME.stagePull, Math.min(HOME.stagePull, dx * 2)) * WORLD.dt;
+      for (const i of cr.ids) (P.x[i] += by), (P.px[i] += by);
+    }
   // Little Guy potters about: to the door, to somebody, stands and looks
   if (g.alive) {
     const c = guyCentre(w, g);

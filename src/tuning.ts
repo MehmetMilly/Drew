@@ -778,6 +778,7 @@ export const HOME = {
   holdRate: 14, // per s: how fast someone picked up follows the finger...
   holdMax: 1500, // px/s ...at most (and so how hard they can be thrown)
   beatVy: 175, // px/s: a player's hop on its note
+  stagePull: 80, // px/s: how firmly a player is drawn back to its place in the band
   spacing: 34, // px between two friends (they stand in two rows)
   small: 112, // px: the tallest anyone is on the roof (and a bit more on the line)
   hill: 112, // px the hill behind stands above the front

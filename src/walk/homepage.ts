@@ -422,7 +422,7 @@ export class HomePage {
       return out;
     };
     const rows = [spread(chosen.slice(nb)), spread(chosen.slice(0, nb))];
-    const room = (cr: Creature) => Math.max(104, Math.min(170, cr.stats.w * 0.95 + 14));
+    const room = (cr: Creature) => Math.max(104, Math.min(215, cr.stats.w * 0.95 + 14));
     const wide = rows.map((row) => row.reduce((q, c) => q + room(c.cr), 0));
     const total = Math.max(330, ...wide);
     const mid = Math.max(230 + total / 2, this.width / 2 - 60);

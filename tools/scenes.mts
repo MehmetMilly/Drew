@@ -166,7 +166,7 @@ if (forStore) {
       h1{position:absolute;left:0;right:0;top:0;height:308px;display:flex;align-items:center;justify-content:center;text-align:center;font:400 118px/1.02 G;color:#17171B;white-space:pre-line;transform:rotate(-1.4deg);-webkit-text-stroke:22px #fffdf6;paint-order:stroke fill}
       img{position:absolute;left:60px;top:308px;width:960px;height:1560px;border:10px solid #17171B;border-radius:64px;box-shadow:0 0 0 10px #fffdf6}</style>
       <h1>${s.words}</h1><img src="${img(s.name)}">`);
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => document.fonts.load('118px G').then((f) => { if (!f.length) throw new Error('the lettering did not load'); }));
     await page.waitForTimeout(150);
     writeFileSync(`store/shot-${SCENES.indexOf(s) + 1}-${s.name}.png`, await page.screenshot());
     if (k === 0) console.log('store/shot-*.png');
