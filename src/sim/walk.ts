@@ -364,6 +364,10 @@ function lookAhead(w: World, cr: Creature, f: number, low: number, reach: number
     }
     y = t;
   }
+  // a head or a belly gets to a wall before the feet do
+  const wall = R.hurdles.find((q) => q.kind === 'cliff' && q.x0 > f && q.x0 - f < 420);
+  if (wall && !isFinite(L.deckY(wall.x0 - 6, cr.id)))
+    for (const i of cr.ids) if (w.P.x[i] > wall.x0 - 14 && w.P.y[i] > wall.y1 + 4) return { kind: 'wall', x0: wall.x0, x1: wall.x0, h: Math.max(low, wall.y0) - wall.y1, hurdle: wall };
   return null;
 }
 
@@ -514,7 +518,7 @@ export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
       } else if (a.kind === 'wall') {
         const can = hopHeight(cr);
         if (a.h <= can || panic) {
-          leap(w, cr, span + 70, Math.min(a.h, can) + 44);
+          leap(w, cr, Math.max(span + 70, a.x0 + 40 - c.x), Math.min(a.h, can) + 44);
           go = true;
         }
       } else if (a.kind === 'pond') {
@@ -584,6 +588,36 @@ export function bridgeOver(w: World, ids: number[]): Hurdle | null {
 export function spansHurdle(w: World, strokes: readonly (readonly Pt[])[]): boolean {
   const pts = strokes.flat();
   return !!across(w, pts.map((_, k) => k), (i) => pts[i].x, (i) => pts[i].y);
+}
+/** A line drawn at what he is stuck at, but a little short or a little high: it was meant to be a
+ *  bridge, so it is one. Only plain lines, and only when most of the way is already drawn. */
+export function reachOver<T extends Pt>(w: World, s: readonly T[]): readonly T[] {
+  const h = w.walk!.stuck,
+    L = w.land!;
+  if (!h || s.length < 2) return s;
+  let ink = 0;
+  for (let k = 1; k < s.length; k++) ink += F.hypot(s[k].x - s[k - 1].x, s[k].y - s[k - 1].y);
+  const [p, q] = s[0].x <= s[s.length - 1].x ? [s[0], s[s.length - 1]] : [s[s.length - 1], s[0]];
+  if (F.hypot(q.x - p.x, q.y - p.y) < ink * 0.8) return s;
+  if (spansHurdle(w, [s])) return s;
+  const cliff = h.kind === 'cliff';
+  if (cliff) {
+    // it must climb: at least half of the way up, near the wall
+    if (p.y - q.y < (h.y0 - h.y1) * 0.5 || q.x < h.x0 - 90 || p.x > h.x0 + 10) return s;
+  } else if (Math.min(q.x, h.x1) - Math.max(p.x, h.x0) < (h.x1 - h.x0) * WALK.reachMin) return s;
+  const x0 = Math.min(p.x, h.x0 - 26),
+    x1 = Math.max(q.x, h.x1 + 26);
+  const y0 = L.y(x0),
+    y1 = L.y(x1);
+  if (!isFinite(y0 + y1) || Math.abs(p.y - y0) > WALK.reachY || Math.abs(q.y - y1) > WALK.reachY) return s;
+  const W = Math.max(1, q.x - p.x);
+  const near = (a: number, b: number) => (Math.abs(a - b) < READY * 0.6 ? 0 : b - 10 - a);
+  const d0 = near(p.y, y0),
+    d1 = near(q.y, y1);
+  return s.map((a) => {
+    const u = Math.max(0, Math.min(1, (a.x - p.x) / W));
+    return { ...a, x: x0 + (x1 - x0) * u, y: a.y + d0 + (d1 - d0) * u };
+  });
 }
 function across(w: World, ids: number[], X: (i: number) => number, Y: (i: number) => number): Hurdle | null {
   const L = w.land!;
@@ -771,6 +805,13 @@ export function bounce(w: World, cr: Creature, want: number) {
   }
 }
 
+/** The top of the ground a body is about to climb onto. */
+function highestAhead(w: World, cr: Creature, x: number): number {
+  let y = Infinity;
+  for (let d = 0; d <= cr.stats.w / 2 + 120; d += 12) y = Math.min(y, w.land!.floor(x + d, cr.id));
+  return y;
+}
+
 /** Keep the pace the body is meant to have: it tries harder while it lags, and a body whose
  *  feet are caught on themselves gives a little hop to get going again. */
 function keepPace(w: World, cr: Creature, c: { x: number }, go: boolean) {
@@ -781,9 +822,13 @@ function keepPace(w: World, cr: Creature, c: { x: number }, go: boolean) {
   if (!go || w.t < cr.leapUntil) return void ((cr.stallT = 0), (cr.push += (1 - cr.push) * 0.05));
   cr.push = Math.max(WALK.pushMin, Math.min(WALK.pushMax, cr.push + ((want - cr.pace) / want) * WALK.pushRate * WORLD.dt));
   cr.stallT = cr.pace < want * WALK.stallFrac ? cr.stallT + WORLD.dt : 0;
+  if (c.x > cr.jamX + WALK.jamFree) (cr.jamX = c.x), (cr.jams = 0);
   if (cr.stallT > WALK.stallT && grounded(w, cr)) {
     cr.stallT = 0;
-    leap(w, cr, WALK.stallHop, WALK.stallHop * 0.45);
+    // hopping on the spot gets nobody home: each try is a bigger one, up onto whatever is in front
+    const k = cr.jams++;
+    const up = k < 2 ? 0 : Math.max(0, w.centroid(cr).y + cr.stats.h / 2 - highestAhead(w, cr, c.x));
+    leap(w, cr, WALK.stallHop * (1 + 0.35 * Math.min(4, k)), Math.min(WALK.climbMax, WALK.stallHop * (0.45 + 0.2 * Math.min(4, k)) + up));
   }
 }
 
@@ -821,6 +866,7 @@ export function walkStep(w: World) {
   stepEraser(w, R, g, m);
   stepHurdles(w, R, g, gx);
   stepPickups(w, R, g);
+  if (g.alive && R.overAt < 0) trickle(w, R);
   if (g.alive) {
     boardWalk(w, g);
     const th = nearThreat(w, guyCentre(w, g), guyCentre(w, g));
@@ -846,6 +892,16 @@ export function walkStep(w: World) {
     w.emit({ type: 'walkOver', text: g.cause, v: Math.floor(m) });
   }
   void P;
+}
+
+/** The px of line that would get him over what he is stuck at. */
+export const helpFor = (h: Hurdle) => F.hypot(h.x1 - h.x0 + 110, h.y1 - h.y0) * 1.25;
+
+/** Nobody is ever stuck with an empty crayon: it grows back until there is enough for one more go. */
+function trickle(w: World, R: WalkRun) {
+  const alone = w.guy!.ride < 0 && w.creatures.length > 0 && nearestCarrier(w, R.far) < 0;
+  const need = Math.max(R.stuck ? helpFor(R.stuck) : 0, alone ? WALK.inkAlone : 0);
+  if (R.ink < need) R.ink = Math.min(need, R.ink + WALK.inkHelp * WORLD.dt);
 }
 
 function die(w: World, g: Guy, cause: string) {
@@ -1171,6 +1227,10 @@ function boardWalk(w: World, g: Guy) {
   if (!w.creatures.length) return void (g.walkTo = null); // he waits for the first drawing
   const a = lookAheadGuy(w, c.x, Math.max(P.y[g.footL], P.y[g.footR]));
   g.walkTo = a || g.mood === 'cower' ? null : c.x + 400;
+  if (a && ground) {
+    R.stuck = R.hurdles.find((q) => (q.kind === 'hole' || q.kind === 'cliff' || q.kind === 'spikes' || q.kind === 'pond') && q.x1 > c.x - 10 && q.x0 < c.x + 60) ?? null;
+    if (R.stuck) R.stuckT += WORLD.dt;
+  } else R.stuck = null;
   if (R.eraser.x > c.x - 120 && ground && !a) for (const i of g.ids) P.px[i] = P.x[i] - (WALK.guySpeed + 40) * (WORLD.dt / WORLD.substeps);
 }
 

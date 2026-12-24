@@ -655,6 +655,7 @@ export const WALK = {
   stallFrac: 0.35, // of its pace: slower than this is stalled...
   stallT: 0.8, // ...and after this long it hops
   stallHop: 110, // px
+  jamFree: 50, // px of headway after which it is no longer jammed
   brake: 0.16, // servo gain that brings a stopping body to rest
   // leaps over gaps (px)
   hopBase: 62,
@@ -692,6 +693,10 @@ export const WALK = {
   inkStart: 760,
   inkBottle: 380,
   inkPerMetre: 1.6,
+  inkHelp: 260, // px/s: while he is stuck the crayon grows back this fast, up to what one line needs...
+  inkAlone: 420, // ...or, with nobody left to carry him, up to one small somebody
+  reachMin: 0.5, // a line over at least this share of a gap stretches to reach both sides...
+  reachY: 130, // ...when its ends are at most this far (px) above or below the ground there
   // hazards
   snipSpeed: 430,
   snipTell: 1.05,

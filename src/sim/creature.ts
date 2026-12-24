@@ -238,6 +238,9 @@ export interface Creature {
   bounceV: number;
   /** the walk: how fast it really goes (smoothed px/s), how hard it tries on top, s it has been stalled */
   pace: number;
+  /** where it last made headway on the walk, and how often it has hopped there since */
+  jamX: number;
+  jams: number;
   push: number;
   stallT: number;
   /** the walk: it lies across something as a bridge (land.ts deck) */

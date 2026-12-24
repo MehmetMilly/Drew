@@ -19,7 +19,7 @@ import { levelStep, spikeCut, type LevelRun } from './level';
 import { Land } from './land';
 import type { DuelRun } from './duel';
 import type { HomeRun } from './home';
-import { bridgeOver, spansHurdle, walkStep, type WalkRun } from './walk';
+import { bridgeOver, reachOver, spansHurdle, walkStep, type WalkRun } from './walk';
 import { damageMotion, damageStep } from './damage';
 import { windForces, waterForces, swingPlanks, collidePlanks, stepProps, stepWater, floatRafts, collideRafts, tentacles, type PropState } from './props';
 
@@ -250,6 +250,7 @@ export class World {
     if (this.level?.def.mod === 'mirror') strokes = [...strokes, ...strokes.map((s) => s.map((p) => ({ ...p, x: this.W - p.x })))];
     const usable = strokes.filter((s) => s.length >= 2);
     if (!usable.length) return [];
+    if (this.walk && !solo && usable.length === 1) usable[0] = reachOver(this, usable[0]);
     let groups0 = readDrawing(usable);
     // the walk goes right: a body drawn facing left turns around as it wakes (the painter shows
     // the turn; its physics starts out facing the way it goes)
@@ -481,7 +482,7 @@ export class World {
       leapVx: 0,
       bounceAt: 0,
       bounceV: 0,
-      pace: 0,
+      pace: 0, jamX: -1e9, jams: 0,
       push: 1,
       stallT: 0,
       bridge: null,
