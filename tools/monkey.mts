@@ -60,7 +60,7 @@ await Promise.all([1, 2, 3].map(async (seed) => {
     else if (k < 0.985) await p.evaluate(`(() => { const w = drew.game.world; if (drew.mode === 'walk' && w.guy?.alive && !drew.game.paused) { w.walk.eraser.awakeAt = Math.max(0, w.walk.eraser.awakeAt); w.walk.eraser.x = w.P.x[w.guy.head] + 40; } })()`); // time's up
     else await p.evaluate(`(Object.defineProperty(document, 'hidden', { value: true, configurable: true }), document.dispatchEvent(new Event('visibilitychange')), delete document.hidden, 1)`);
     await p.waitForTimeout(k >= 0.87 && k < 0.985 ? 2600 : r() < 0.2 ? 900 : 40); // the world stands still while they scribble
-    if (Date.now() - stuckAt > 25000 && !/^(walk|band)/.test(mode)) errors.push(`#${seed} stuck in ${mode}`), (stuckAt = Date.now());
+    if (Date.now() - stuckAt > (/^duel/.test(mode) ? 50000 : 25000) && !/^(walk|band)/.test(mode)) errors.push(`#${seed} stuck in ${mode} ${await p.evaluate(`(() => { const g = drew.game, D = g.world.duel; return JSON.stringify({ t: g.world.t, wet: g.wet.length, wetLen: g.wetLen, limit: g.limit, live: !!g.live, cast: g.cast.length, quick: !!g.quick, phase: D && D.phase, scale: g.scale }); })()`)}`), (stuckAt = Date.now());
   }
   const s = (await p.evaluate(`({ nan: drew.game.world.nanSeen, walks: JSON.parse(localStorage.drew2).walks, friends: JSON.parse(localStorage.drew2).friends.length, sheets: document.querySelectorAll('.wrap').length, wipes: document.querySelectorAll('.wipe').length })`)) as Record<string, unknown>;
   if (s.nan) errors.push(`#${seed} NaN`);

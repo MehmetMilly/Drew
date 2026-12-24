@@ -67,7 +67,7 @@ export class WalkPainter {
   }
 
   /** `sky`: world px at the top that belong to the page (metres, buttons) */
-  draw(g: Ctx, v: View, o: { sky?: number; far?: (g: Ctx) => void; behind?: (cr: Creature) => boolean; star?: number; after?: (g: Ctx, cr: Creature) => void; alpha: number; t: number; dt: number; base: number; wet: WetStroke[]; wetDry: number; color: number; overlay?: (g: Ctx) => void; back?: (g: Ctx) => void; mood?: (cr: Creature) => Mood | null }) {
+  draw(g: Ctx, v: View, o: { sky?: number; far?: (g: Ctx) => void; behind?: (cr: Creature) => boolean; star?: number; road?: (g: Ctx, frame: number) => void; after?: (g: Ctx, cr: Creature) => void; alpha: number; t: number; dt: number; base: number; wet: WetStroke[]; wetDry: number; color: number; overlay?: (g: Ctx) => void; back?: (g: Ctx) => void; mood?: (cr: Creature) => Mood | null }) {
     const w = this.w,
       R = w.walk as WalkRun;
     const frame = boilFrame(o.t);
@@ -97,6 +97,7 @@ export class WalkPainter {
     drawGround(g, w, v, o.t, frame);
     this.fx.drawSplats(g);
     drawRoad(g, w, R, v, o.t, frame);
+    o.road?.(g, frame);
     this.wind(g, v, o.t);
     for (const p of this.planes) drawPlane(g, p.x, p.y, o.t);
 

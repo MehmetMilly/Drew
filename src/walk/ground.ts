@@ -408,6 +408,7 @@ function pickup(g: Ctx, w: World, p: Pickup, t: number) {
   g.save();
   g.translate(p.x, p.y + bob);
   if (p.to !== undefined) parachute(g, t, p.x);
+  if (p.high && p.taken < 0) balloon(g, t, p.x);
   const s = p.taken >= 0 ? 1 + gone * 3 : 1;
   g.globalAlpha = p.taken >= 0 ? 1 - gone / 0.25 : 1;
   g.scale(s, s);
@@ -464,6 +465,39 @@ function pickup(g: Ctx, w: World, p: Pickup, t: number) {
 }
 
 /** A hankie on four strings, for things that fall out of the sky. */
+/** Two balloons and a string: somebody tall might get it. */
+function balloon(g: Ctx, t: number, seed: number) {
+  const s = Math.sin(t * 1.4 + seed) * 5;
+  g.lineJoin = g.lineCap = 'round';
+  for (const [x, y, c] of [[-13, -76, '#C9B2FF'], [13, -86, '#9ADBC5']] as const) {
+    g.strokeStyle = '#1B1B1F';
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.moveTo(0, -16);
+    g.quadraticCurveTo(x * 0.3, -38, x + s, y + 23);
+    g.stroke();
+    const p = new Path2D();
+    p.ellipse(x + s, y, 17, 21, s * 0.02, 0, 7);
+    p.moveTo(x + s - 4, y + 26);
+    p.lineTo(x + s, y + 20);
+    p.lineTo(x + s + 4, y + 26);
+    p.closePath();
+    g.strokeStyle = '#FFFFFF';
+    g.lineWidth = 9;
+    g.stroke(p);
+    g.fillStyle = c;
+    g.fill(p);
+    g.strokeStyle = '#1B1B1F';
+    g.lineWidth = 3.4;
+    g.stroke(p);
+    g.strokeStyle = 'rgba(255,255,255,.8)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.arc(x + s, y, 11, Math.PI * 1.05, Math.PI * 1.4);
+    g.stroke();
+  }
+}
+
 function parachute(g: Ctx, t: number, seed: number) {
   g.save();
   g.rotate(Math.sin(t * 2.3 + seed) * 0.14);

@@ -1,10 +1,11 @@
 // The Long Walk on screen (design.md §12): the camera, the pen, time that nearly stops while you
 // draw, births, and everything that gets shouted. The rules are in sim/walk.ts.
-import { DUEL, META, WALK, WALKVIEW, WORLD } from '../tuning';
+import { BITS, DUEL, META, WALK, WALKVIEW, WORLD } from '../tuning';
 import { World, type SimEvent } from '../sim/world';
 import { metres, startWalk, type Friend, type Hurdle, type Sign, type WalkDef, type WalkRun } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
 import { arm, startDuel } from '../sim/duel';
+import { Bits, type Bit } from './bits';
 import { drawGear, drawQuick } from './gear';
 import type { Creature } from '../sim/creature';
 import { NAMES } from '../sim/names';
@@ -245,6 +246,7 @@ export class WalkGame {
     this.stub = null;
     this.quick = null;
     this.quickDone = false;
+    if (!this.world.duel) this.bits.reset(this.R.def.seed, this.R.startX);
     this.acc = 0;
     this.scale = 1;
     this.idle = true;
@@ -510,8 +512,34 @@ export class WalkGame {
     return p.x > x0 - r && p.x < x1 + r && p.y > y0 - r && p.y < y1 + r;
   }
 
+  /** The small ones by the road (bits.ts). */
+  private bits = new Bits();
+  private bitSays(b: Bit, text: string) {
+    const up = b.kind === 'mole' ? 130 : b.kind === 'bell' || b.kind === 'bird' || b.kind === 'flower' ? 106 : 80;
+    this.painter.fx.say('bit', text, () => (b.kind === 'bird' && b.poked > 0 && this.now - b.poked > 0.5 ? null : { x: b.x, y: b.y - up }), { size: 30, life: 1.4 });
+  }
+  private pokeBit(b: Bit) {
+    const fresh = b.poked < 0;
+    this.bitSays(b, this.bits.poke(b, this.now));
+    const fx = this.painter.fx;
+    this.hooks.sound({ type: 'bit', text: b.kind, t: this.world.t, x: b.x, y: b.y }, this.world);
+    if (b.kind === 'flower') fx.burst(b.x, b.y - 54, 18, ['#FFC1D2', '#FFFFFF', '#FF8FB1'], { shape: 'crumb', r: 6, speed: 330, g: 160, life: 1.4 });
+    if (b.kind === 'mushroom') fx.burst(b.x, b.y - 40, 12, '#EFE7FF', { shape: 'puff', r: 12, speed: 120, g: -50, life: 1.3 });
+    if (b.kind === 'bird') fx.burst(b.x, b.y - 58, 5, '#BFD9EE', { shape: 'crumb', r: 5, speed: 150 });
+    if (b.kind === 'bell') {
+      // it does say not to. Whoever is there jumps
+      const w = this.world;
+      for (const cr of w.creatures) if (cr.alive && Math.abs(w.centroid(cr).x - b.x) < 420) (cr.face.surprise = 1), (cr.face.squash = 1);
+    }
+    if (!fresh) return;
+    this.R.ink = Math.min(WALK.inkMax, this.R.ink + BITS.ink);
+    fx.burst(b.x, b.y - 40, 6, crayon(this.color).deep, { shape: 'drop', r: 6, speed: 210, up: 120 });
+  }
+
   private poke(p: Pt) {
     const w = this.world;
+    const bit = w.duel ? null : this.bits.at(p.x, p.y);
+    if (bit) return this.pokeBit(bit);
     for (const cr of w.creatures) {
       if (!cr.alive) continue;
       if (!cr.ids.some((i) => Math.hypot(w.P.x[i] - p.x, w.P.y[i] - p.y) < 34)) continue;
@@ -1011,6 +1039,11 @@ export class WalkGame {
       this.hear();
     }
     if (n === 4) this.acc = 0;
+    if (!w.duel) {
+      this.bits.lay(w);
+      const see = !this.idle && this.overT < 0 && w.guy ? this.bits.notice(w.P.x[w.guy.head], now) : null;
+      if (see && P.fx.quiet && !w.walk!.big) this.bitSays(see.bit, see.text);
+    }
     this.after(now, dt);
     if (this.later.length && now > this.later[0][0]) this.guySays(this.says.line(this.later.shift()![1]), 0, 2);
     this.tricks(now, dt);
@@ -1034,7 +1067,7 @@ export class WalkGame {
     g.clearRect(0, 0, this.s.canvas.width, this.s.canvas.height);
     const wet = this.live ? [...this.wet, this.live] : this.wet;
     const dry = this.live || !this.wet.length ? 0 : Math.min(1, (now - this.lastUp) / dryFor);
-    P.draw(g, this.view, { alpha: Math.min(1, this.acc / DT), t: now, dt, base: this.cam.y + this.view.h * (WALKVIEW.ground - 0.5), sky: (this.s.safe.t + 92) / (this.s.w / this.cam.w), wet, wetDry: dry, color: this.color, mood: w.duel ? (cr) => this.fighting(cr) : this.ghost ? (cr) => (cr.id % 2 ? 'sad' : 'worried') : undefined, overlay: (q) => this.overlay(q, now, dt) });
+    P.draw(g, this.view, { alpha: Math.min(1, this.acc / DT), t: now, dt, base: this.cam.y + this.view.h * (WALKVIEW.ground - 0.5), road: w.duel ? undefined : (q, f) => this.bits.draw(q, this.view.x, this.view.x + this.view.w, now, f), sky: (this.s.safe.t + 92) / (this.s.w / this.cam.w), wet, wetDry: dry, color: this.color, mood: w.duel ? (cr) => this.fighting(cr) : this.ghost ? (cr) => (cr.id % 2 ? 'sad' : 'worried') : undefined, overlay: (q) => this.overlay(q, now, dt) });
     this.crayonBar(g, dt);
     void R;
   }

@@ -89,6 +89,21 @@ await Promise.all(
     } else if (kind === 'idle') {
       await p.waitForTimeout(2000);
       await film(18, 900);
+    } else if (kind === 'bits') {
+      // the roadside, one after another, each poked once
+      await put('cat', 1, 0.85);
+      await p.waitForTimeout(1500);
+      const shot = async (name: string) => { const f = `${out}/${w.replace(/\W/g, '_')}-${String(shots.length).padStart(2, '0')}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 80, scale: 'css' }); shots.push(f); void name; };
+      for (let k = 0; k < 6; k++) {
+        await p.evaluate(`(() => { const g = drew.game, b = g.bits; q = { id: 90 + ${k}, seen: -1, poked: -1, pokes: 0, mark: '4' }; b.list = [q]; b.next = 1e9; q.x = g.world.P.x[g.world.guy.head] + 150; q.y = g.world.land.y(q.x); if (!isFinite(q.y)) q.y = 700; q.kind = ['mole','snail','bell','flower','bird','mushroom'][${k}]; window.bit = q; })()`);
+        await p.waitForTimeout(700);
+        await shot('see');
+        await p.evaluate(`drew.game.poke({ x: bit.x, y: bit.y - 40 })`);
+        await p.waitForTimeout(180);
+        await shot('poke');
+        await p.waitForTimeout(450);
+        await shot('after');
+      }
     } else {
       await put(kind === 'gag' ? arg : 'cat', kind === 'gag' ? 3 : 1, 0.85);
       if (kind === 'gag') {

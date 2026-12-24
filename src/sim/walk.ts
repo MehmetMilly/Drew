@@ -48,6 +48,8 @@ export interface Pickup {
   taken: number; // time, -1 not yet
   /** still coming down from the sky, to this height */
   to?: number;
+  /** hung from a balloon, out of reach of anybody small */
+  high?: boolean;
 }
 
 export interface Sign {
@@ -336,7 +338,11 @@ export function lay(w: World, x: number) {
     const gap = (n < 6 ? 330 : 300 - 130 * d) + r() * 120;
     rest(w, gap, n % 3 === 1 || r() < 0.22);
     // a crayon to find, once in a while
-    if (n > 6 && r() < 0.09) R.pickups.push({ id: R.pickups.length, kind: 'crayon', x: R.genX - 60, y: R.genY - 60, taken: -1 });
+    if (n > 2 && r() < WALK.highOdds) {
+      const x = R.genX - gap * 0.5;
+      const y = w.land!.y(x);
+      if (isFinite(y)) R.pickups.push({ id: R.pickups.length, kind: 'crayon', x, y: y - WALK.highMin - r() * WALK.highVar, taken: -1, high: true });
+    } else if (n > 6 && r() < 0.09) R.pickups.push({ id: R.pickups.length, kind: 'crayon', x: R.genX - 60, y: R.genY - 60, taken: -1 });
     while (R.genX - R.startX > R.nextSign * WALK.metre) {
       const sx = R.startX + R.nextSign * WALK.metre;
       const y = w.land!.y(sx);

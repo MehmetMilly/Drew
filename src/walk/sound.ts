@@ -419,6 +419,15 @@ export const sound = {
         duck(5, 0.3);
         guySays('eek', gx, 0.15);
         break;
+      case 'bit':
+        // a poke in the roadside: each in its own voice
+        if (e.text === 'bell') for (const [d, m] of [[0, 88], [0.16, 84], [0.32, 88], [0.48, 84]] as const) note('glock', m, now() + d, 0.5, 0.5, b.world, 0.3);
+        else if (e.text === 'mushroom') world1('deflate', x, -6, 1.5);
+        else if (e.text === 'flower') world1('sneeze', x, -7, 1.7);
+        else if (e.text === 'bird') whistle(88, now(), 0.16, 0.14, b.world, 79), whistle(91, now() + 0.2, 0.2, 0.12, b.world, 84);
+        else boingNote(e.text === 'mole' ? 52 : 64, now(), 0.3, 0.32, b.world);
+        this.ui('coin');
+        break;
       case 'letgo':
         M.creak(x, 0.35, 260);
         feel('happy', 0.1);

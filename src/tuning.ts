@@ -683,6 +683,9 @@ export const WALK = {
   gasps: 2, // times per walk; after that it only gets as far as its legs carry it
   gaspCost: 0.2, // share of the body the Eraser gets
   // the big surprises (sim/big.ts)
+  highOdds: 0.2, // a crayon end on a balloon after a problem...
+  highMin: 215, // ...this far up, px
+  highVar: 90,
   bigFirst: 60, // m before the first may come (plus up to 50, different every walk)
   bigEvery: 300, // m between them
   swatBack: 620, // px a cat knocks the Eraser back...
@@ -704,10 +707,10 @@ export const WALK = {
   eraserStart: 640, // px behind the start
   eraserLag: 860, // px: it never falls further back than this...
   eraserKind: 45, // ...for so many metres...
-  eraserNear: 640, // ...and then than this
+  eraserNear: 580, // ...and then than this
   eraserV0: 58, // px/s at 0 m...
   eraserV1: 128, // ...rising to this...
-  eraserFull: 900, // ...by this many metres
+  eraserFull: 380, // ...by this many metres
   eraserRub: 4, // points it rubs out of each creature it touches, per step
   eraserWake: 260, // px he walks before it appears
   // the party
@@ -833,6 +836,17 @@ export const DUEL = {
   gawp: 0.7, // s the other one stares at what was drawn
   gearUses: { sword: 5, hat: 6, rock: 1 },
   cardGround: 0.5, // where the ground is on screen once the card is up
+};
+
+/** The small residents of the roadside, for poking (src/walk/bits.ts). */
+export const BITS = {
+  first: 230, // px from the start to the first one
+  every: 330, // px between two...
+  more: 260, // ...plus up to this
+  clear: 90, // px kept from any problem
+  near: 190, // px at which it notices whoever is coming
+  finger: 58, // px a tap may miss by
+  ink: 45, // px of crayon a first poke is worth
 };
 
 /** The clip of a walk or a dare (design.md §12, src/walk/clip.ts). */
