@@ -1,6 +1,7 @@
 // A robot player for the Long Walk: draws real doodles (tests/fixtures/doodles.json) and answers
 // what stops the party with simple lines, the way a person would. Reports how far each kind of
-// player gets and what ends their walks. `npx tsx tools/walkbot.ts [runs] [skill 0..1] [trace]`
+// player gets and what ends their walks. Skill -1 draws once and never again.
+// `npx tsx tools/walkbot.ts [runs] [skill 0..1] [trace]`
 import { readFileSync } from 'node:fs';
 import { World } from '../src/sim/world';
 import { startWalk, metres, type WalkDef } from '../src/sim/walk';
@@ -93,6 +94,7 @@ export function play(seed: number, skill: number, opts: { trace?: boolean; maxT?
     const carriers = w.creatures.filter((q) => q.alive && !q.bridge && w.t - q.bornAt < 90 && Math.abs(w.centroid(q).x - c.x) < 420);
     const stuck = R.stuck ?? null;
     const alone = g.ride < 0 && g.heldBy < 0 && !carriers.length;
+    if (skill < 0) continue; // one drawing, then hands off
     if (!stuck && !alone) {
       thinkAt = -1;
       continue;

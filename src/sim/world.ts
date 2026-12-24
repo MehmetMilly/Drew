@@ -275,7 +275,9 @@ export class World {
       // grafting (design §3): ink that touches a living creature becomes part of it
       // (never across teams: a Sumo player's ink can't weld onto the opponent, or it onto them)
       // on the walk, ink laid across a gap is somebody new even where it touches a foot
-      const host = solo || (this.walk && bridgeOver(this, g)) ? null : this.touching(g, team);
+      let host = solo || (this.walk && bridgeOver(this, g)) ? null : this.touching(g, team);
+      // ...and a whole somebody is always born as itself, wherever it was drawn
+      if (host && this.walk && !this.home && this.whole(g, built, host)) host = null;
       const cr = this.makeCreature(g, built.cons, built.loops, built.lumps, springs, built.skins, usable as PenPt[][], host !== null, built.parts);
       if (!cr) continue;
       cr.team = team;
@@ -309,6 +311,31 @@ export class World {
           }
     }
     return false;
+  }
+
+  /** Is this a somebody of its own, or a part for the one it touches? A body has an inside, and is
+   *  either made of several strokes or a good size; what is drawn on top of somebody belongs to them. */
+  private whole(ids: number[], built: Built, host: Creature): boolean {
+    const P = this.P;
+    const set = new Set(ids);
+    if (!built.loops.some((l) => set.has(l.ring[0])) && !built.lumps.some((l) => set.has(l.centre)) && !built.parts.some((p) => p.rooms.length && set.has(p.ids[0]))) return false;
+    const box = (q: readonly number[]) => {
+      let x0 = Infinity,
+        x1 = -Infinity,
+        y0 = Infinity,
+        y1 = -Infinity;
+      for (const i of q) (x0 = Math.min(x0, P.x[i])), (x1 = Math.max(x1, P.x[i])), (y0 = Math.min(y0, P.y[i])), (y1 = Math.max(y1, P.y[i]));
+      return { x0, x1, y0, y1, size: F.hypot(x1 - x0, y1 - y0) };
+    };
+    const a = box(ids),
+      b = box(host.ids);
+    if (a.size < WALK.wholeMin) return false;
+    let inside = 0;
+    for (const i of ids) if (P.x[i] > b.x0 + 8 && P.x[i] < b.x1 - 8 && P.y[i] > b.y0 + 8 && P.y[i] < b.y1 - 8) inside++;
+    if (inside > ids.length * WALK.wholeInside) return false;
+    const strokes = new Set(ids.map((i) => P.stroke[i]));
+    const marks = built.parts.some((p) => p.marks.length && set.has(p.ids[0]));
+    return strokes.size > 1 || marks || a.size > b.size * WALK.wholeSize;
   }
 
   /** The living creature that new particles touch most, if any. */
@@ -482,7 +509,7 @@ export class World {
       leapVx: 0,
       bounceAt: 0,
       bounceV: 0,
-      pace: 0, jamX: -1e9, jams: 0,
+      pace: 0, jamX: -1e9, jams: 0, aboard: null, hurry: 1,
       push: 1,
       stallT: 0,
       bridge: null,
@@ -915,6 +942,11 @@ export class World {
       if (hit) {
         P.x[i] += hit.nx * hit.depth;
         P.y[i] += hit.ny * hit.depth;
+        // the walk: somebody lies down where you stand. You are lifted, not fired into the sky
+        if (this.walk && hit.depth > WALK.liftMax) {
+          P.px[i] += hit.nx * (hit.depth - WALK.liftMax);
+          P.py[i] += hit.ny * (hit.depth - WALK.liftMax);
+        }
         P.flags[i] |= PF.GROUND;
         P.nx[i] = hit.nx;
         P.ny[i] = hit.ny;

@@ -33,6 +33,10 @@ export interface Hurdle {
   /** first time a carrier had to stop at it */
   stopAt: number;
   passed: boolean;
+  /** somebody lay down across it */
+  bridged: boolean;
+  /** he is on the far side */
+  over: boolean;
 }
 
 export interface Pickup {
@@ -121,6 +125,14 @@ export interface WalkRun {
   rescued: Map<number, number>;
   overAt: number;
   cause: string;
+  /** the party is in a good mood and quicker for it until this time */
+  boostUntil: number;
+  /** things crossed in a row without even stopping */
+  flow: number;
+  /** last-second jumps so far */
+  gasps: number;
+  /** the one he just got off because there was too little of it left */
+  spent: number;
   savedAt: number; // second wind: untouchable until shortly after this
   seen: number;
   log: { t: number; type: string; m: number; cr?: number; text?: string }[];
@@ -152,6 +164,10 @@ export function blankRun(def: WalkDef): WalkRun {
     rescued: new Map(),
     overAt: -1,
     cause: '',
+    boostUntil: -9,
+    flow: 0,
+    gasps: 0,
+    spent: -1,
     savedAt: -99,
     seen: 0,
     log: [],
@@ -204,7 +220,7 @@ function rest(w: World, len: number, bottle: boolean) {
 }
 
 function hurdle(R: WalkRun, kind: HurdleKind, x0: number, x1: number, y0: number, y1: number): Hurdle {
-  const h: Hurdle = { id: R.hurdles.length, kind, x0, x1, y0, y1, firedAt: -1, stopAt: -1, passed: false };
+  const h: Hurdle = { id: R.hurdles.length, kind, x0, x1, y0, y1, firedAt: -1, stopAt: -1, passed: false, bridged: false, over: false };
   R.hurdles.push(h);
   return h;
 }
@@ -435,6 +451,11 @@ export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
   if (age < 0.02) b.actAt = cr.bornAt + (cr.isPiece ? 0.35 : 0.5);
   if (cr.bridge) return holdBridge(w, cr);
   if (!cr.isPiece && age < 0.5 && tryBridge(w, cr)) return;
+  if (cr.aboard) {
+    b.plan = 'ride';
+    b.targetX = null;
+    return;
+  }
   const mine = g.alive && (g.ride === cr.id || g.heldBy === cr.id);
   const { f: fx, b: bx, low, top } = front(w, cr);
   b.plan = 'walk';
@@ -454,11 +475,21 @@ export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
       else tx = gc.x - WALK.follow * 2;
     } else {
       // the rest of the party trots along behind, in the order they joined
-      const rank = w.creatures.filter((o) => o.alive && !o.bridge && o.id < cr.id && o.id !== g.ride).length;
-      tx = gc.x - WALK.follow * (1.4 + rank) - cr.stats.w * 0.3;
+      const host = w.creatures[g.ride] ?? null;
+      if (host && climbOn(w, cr, host, c)) return;
+      let back = host ? Math.min(90, host.stats.w / 2) : 40;
+      for (const o of w.creatures) if (o.alive && !o.bridge && !o.aboard && o.id < cr.id && o.id !== g.ride) back += Math.min(110, o.stats.w) + WALK.follow;
+      tx = gc.x - Math.min(WALK.trail, back + WALK.follow + cr.stats.w / 2);
+      // fallen behind: it runs
+      const lost = tx - c.x;
+      cr.hurry += ((lost > 60 ? WALK.catchUp : 1) - cr.hurry) * 0.1;
+      if (lost > 260 && age > 1 && grounded(w, cr) && w.t > cr.leapUntil + 0.2) leap(w, cr, Math.min(420, lost), 110, 1100);
       if (tx < c.x && c.x - tx < 90) tx = c.x; // never trots backwards for tidiness
     }
   }
+  // water is heavy going, most of all for whoever cannot float
+  if (inPond(w, c.x, low, cr.id)) cr.hurry += ((floats(cr) ? 0.85 : 0.5) - cr.hurry) * 0.2;
+  else if (mine) cr.hurry += ((w.t < R.boostUntil ? WALK.boost : 1) - cr.hurry) * 0.12;
   // ---- hands go for threats in reach, whoever they belong to
   const th = nearThreat(w, gc, c);
   if (th) {
@@ -503,27 +534,39 @@ export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
   // ---- the road itself
   if (tx > c.x + 6 && grounded(w, cr) && w.t > cr.leapUntil) {
     const v = walkSpeed(cr);
-    const a = lookAhead(w, cr, fx, low, WALK.look + v * 0.1);
+    // somebody lay down as a ramp right over their heads: up onto it
+    const roof = w.land!.deckY(c.x, cr.id);
+    const under = roof < low - 26 && roof > low - 340;
+    if (under) leap(w, cr, 50 + (low - roof) * 0.3, low - roof + 46);
+    const a = under ? null : lookAhead(w, cr, fx, low, WALK.look + v * 0.1);
     if (a) {
       const span = Math.max(20, fx - bx);
       const panic = R.eraser.x > bx - WALK.panic || (mine && R.stuckT > WALK.waitMax) || (!mine && fx < gc.x - 40);
       let go = false;
       if (a.kind === 'hole' || a.kind === 'spikes') {
         const wide = a.x1 - a.x0;
-        if (wide <= hopRange(cr) || panic) {
-          const reach = wide <= hopRange(cr) ? wide : hopRange(cr);
-          leap(w, cr, Math.min(a.x1 + 40 - bx, reach + span + 60), 62 + reach * 0.22);
+        const can = hopRange(cr);
+        if (wide <= can || panic) {
+          // those behind always follow; he only gets a miracle or two
+          const sure = wide <= can || !mine || R.gasps < WALK.gasps;
+          const reach = sure ? wide : can;
+          leap(w, cr, sure ? a.x1 + 40 - bx : a.x0 - fx + can * 0.8, 62 + reach * 0.22, sure ? 1100 : 900);
+          if (mine && wide > can) gasp(w, cr);
           go = true;
         }
       } else if (a.kind === 'wall') {
         const can = hopHeight(cr);
         if (a.h <= can || panic) {
-          leap(w, cr, Math.max(span + 70, a.x0 + 40 - c.x), Math.min(a.h, can) + 44);
+          const sure = !mine || R.gasps < WALK.gasps;
+          leap(w, cr, Math.max(span + 70, a.x0 + 40 - c.x), (sure ? a.h : Math.min(a.h, can)) + 44);
+          if (mine && a.h > can) gasp(w, cr);
           go = true;
         }
       } else if (a.kind === 'pond') {
         const deep = 150; // wading: legs that keep him above water; floating: anything roomy
-        if (floats(cr) || low - top > deep * 1.35 || panic) go = true;
+        const easy = floats(cr) || low - top > deep * 1.35;
+        if (easy || panic) go = true;
+        if (mine && !easy && panic) gasp(w, cr);
       }
       if (!go) {
         b.halt = true;
@@ -545,9 +588,94 @@ export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
   keepPace(w, cr, c, tx > c.x + 60 && w.t > b.actAt + 0.3);
 }
 
+/** Feet in the water, with nothing laid across it. */
+function inPond(w: World, x: number, low: number, id: number): boolean {
+  const h = w.walk!.hurdles.find((q) => q.kind === 'pond' && x > q.x0 + 20 && x < q.x1 - 10);
+  return !!h && low > h.y0 + 24 && !isFinite(w.land!.deckY(x, id));
+}
+
+/** The Eraser is upon them and nothing was drawn: it jumps anyway, and leaves its tail behind. */
+function gasp(w: World, cr: Creature) {
+  const R = w.walk!,
+    P = w.P,
+    C = w.C;
+  R.flow = 0;
+  if (R.gasps++ >= WALK.gasps) return;
+  const ids = cr.ids.slice().sort((a, b) => P.x[a] - P.x[b]);
+  const gone = new Set(ids.slice(0, Math.floor(ids.length * WALK.gaspCost)));
+  if (ids.length > 16) for (const c of cr.cons) if (!C.dead[c] && C.type[c] !== CT.GRAB && gone.has(C.a[c]) !== gone.has(C.b[c])) w.cut(c, 'erase');
+  cr.face.hurt = 1;
+  const i = ids[0];
+  w.emit({ type: 'gasp', cr: cr.id, x: P.x[i], y: P.y[i] });
+}
+
+// ------------------------------------------------------------------------- riding along
+
+/** The highest free spot on a body for somebody this wide, clear of him and of each other. */
+function spotOn(w: World, host: Creature, wide: number): number {
+  const P = w.P,
+    g = w.guy!;
+  const taken = w.creatures.filter((o) => o.alive && o.aboard?.on === host.id).map((o) => ({ x: P.x[o.aboard!.seat], r: o.stats.w / 2 }));
+  if (g.alive) taken.push({ x: P.x[g.perch] ?? guyCentre(w, g).x, r: 20 });
+  const limb = new Set<number>();
+  for (const l of host.limbs) for (const i of l.chain) if (i !== l.root) limb.add(i);
+  const c = w.centroid(host);
+  let best = -1,
+    bs = Infinity;
+  for (const i of host.ids) {
+    if (limb.has(i) || P.y[i] > c.y || taken.some((t) => Math.abs(t.x - P.x[i]) < t.r + wide * 0.36)) continue;
+    const s = P.y[i] + (P.x[i] > (taken[taken.length - 1]?.x ?? 0) ? 30 : 0); // behind him rather than in front
+    if (s < bs) (bs = s), (best = i);
+  }
+  return best;
+}
+
+/** Small ones ride on big ones. */
+function climbOn(w: World, cr: Creature, host: Creature, c: { x: number; y: number }): boolean {
+  if (cr.isPiece || w.t - cr.bornAt < 1.1 || host.bridge || w.t < cr.leapUntil || w.t < host.leapUntil) return false;
+  if (cr.stats.size > WALK.rideMost || cr.stats.size > host.stats.size * WALK.rideSize) return false;
+  if (Math.abs(w.centroid(host).x - c.x) > host.stats.w / 2 + 150) return false;
+  if (w.creatures.filter((o) => o.alive && o.aboard).length >= WALK.ridersMax) return false;
+  const seat = spotOn(w, host, cr.stats.w);
+  if (seat < 0) return false;
+  cr.aboard = { on: host.id, seat, since: w.t };
+  cr.face.happy = 1.2;
+  w.emit({ type: 'aboard', cr: cr.id, x: c.x, y: c.y });
+  return true;
+}
+
+/** Per substep: a passenger stands where it stands, whatever its carrier does. */
+function rideAlong(w: World, cr: Creature): boolean {
+  const A = cr.aboard!,
+    P = w.P;
+  const host = w.creatures[A.on];
+  if (!host?.alive || host.bridge || P.owner[A.seat] !== A.on || w.guy!.ride !== A.on) {
+    cr.aboard = null;
+    return false;
+  }
+  let low = -Infinity,
+    cx = 0;
+  for (const i of cr.ids) (low = Math.max(low, P.y[i])), (cx += P.x[i]);
+  cx /= cr.ids.length;
+  const u = Math.min(1, (w.t - A.since) / WALK.rideHop);
+  const arc = 70 * F.sin(Math.PI * u);
+  const dx = P.x[A.seat] - cx,
+    dy = P.y[A.seat] - BODY.radius * 2 - arc - low;
+  const k = u < 1 ? 0.12 + 0.4 * u : 0.55;
+  const vx = P.x[A.seat] - P.px[A.seat],
+    vy = P.y[A.seat] - P.py[A.seat];
+  for (const i of cr.ids) {
+    P.x[i] += dx * k;
+    P.y[i] += dy * k;
+    P.px[i] = P.x[i] - vx - (P.x[i] - dx * k - P.px[i] - vx) * 0.2;
+    P.py[i] = P.y[i] - vy - (P.y[i] - dy * k - P.py[i] - vy) * 0.2;
+  }
+  return true;
+}
+
 /** Everyone keeps up a walking pace; the body still decides who is quick. */
 export function walkSpeed(cr: Creature): number {
-  return Math.max(WALK.speedMin, Math.min(WALK.speedMax, cr.stats.speed * WALK.speedMul));
+  return Math.max(WALK.speedMin, Math.min(WALK.speedMax, cr.stats.speed * WALK.speedMul)) * cr.hurry;
 }
 
 export function grounded(w: World, cr: Creature): boolean {
@@ -560,7 +688,7 @@ function nearestCarrier(w: World, x: number): number {
   let best = -1,
     bd = Infinity;
   for (const cr of w.creatures) {
-    if (!cr.alive || cr.bridge || w.t - cr.bornAt < 0.3) continue;
+    if (!cr.alive || cr.bridge || cr.aboard || w.t - cr.bornAt < 0.3) continue;
     const d = Math.abs(w.centroid(cr).x - x) + (cr.isPiece ? 400 : 0);
     if (d < bd) (bd = d), (best = cr.id);
   }
@@ -647,6 +775,7 @@ function tryBridge(w: World, cr: Creature): boolean {
     x1 = -Infinity;
   for (const i of cr.ids) (x0 = Math.min(x0, w.P.x[i])), (x1 = Math.max(x1, w.P.x[i]));
   layDown(w, cr, x0, x1);
+  h.bridged = true;
   w.emit({ type: 'bridge', cr: cr.id, x: (h.x0 + h.x1) / 2, y: h.y0, text: h.kind });
   return true;
 }
@@ -739,6 +868,7 @@ function letGo(w: World, cr: Creature) {
  *  the ordinary legs and hands have nothing to do this substep. */
 export function walkMotion(w: World, cr: Creature, h: number, grounded: number): boolean {
   const P = w.P;
+  if (cr.aboard && rideAlong(w, cr)) return true;
   const B = cr.bridge;
   if (B) {
     // weight on its back makes it sag, visibly
@@ -923,7 +1053,7 @@ function stepEraser(w: World, R: WalkRun, g: Guy, m: number) {
   E.v += (WALK.eraserV0 + (WALK.eraserV1 - WALK.eraserV0) * u - E.v) * 0.02;
   if (R.overAt >= 0) E.v *= 0.97;
   E.x += E.v * WORLD.dt;
-  E.x = Math.max(E.x, R.far - WALK.eraserLag);
+  E.x = Math.max(E.x, R.far - (m < WALK.eraserKind ? WALK.eraserLag : WALK.eraserNear));
   // it rubs out what it reaches, from the back
   const P = w.P,
     C = w.C;
@@ -951,6 +1081,16 @@ function stepHurdles(w: World, R: WalkRun, g: Guy, gx: number) {
   const lead = w.creatures[g.ride] ?? null;
   for (const h of R.hurdles) {
     if (h.passed) continue;
+    if (!h.over && gx > h.x1 + 12) {
+      h.over = true;
+      if (h.bridged && g.alive) {
+        const swift = h.stopAt < 0;
+        R.flow = swift ? R.flow + 1 : 0;
+        R.boostUntil = w.t + (swift ? WALK.swiftT : WALK.boostT);
+        if (swift) R.ink = Math.min(WALK.inkMax, R.ink + WALK.swiftInk * Math.min(4, R.flow));
+        w.emit({ type: swift ? 'swift' : 'crossed', cr: g.ride, x: gx, y: h.y1, v: R.flow });
+      }
+    }
     if (h.x1 < gx - 200) {
       h.passed = true;
       continue;
@@ -1008,8 +1148,11 @@ function stepHurdles(w: World, R: WalkRun, g: Guy, gx: number) {
         if (!near.length) continue;
         b.data['hit' + cr.id] = w.t + 0.25;
         const v = F.hypot(b.x - b.sx, b.y - b.sy) / WORLD.dt;
-        const tough = cr.stats.mass * (cr.lumps.length ? 1.6 : 1);
-        if (tough > WALK.boulderTough * (b.r / 40)) {
+        // whoever was drawn just now, in its way, stops it best; and it wears out on everyone it hits
+        const fresh = w.t - cr.bornAt < 4 && cr.id !== g.ride ? 2.4 : 1;
+        const tough = cr.stats.mass * (cr.lumps.length ? 1.6 : 1) * fresh;
+        b.data.worn = (b.data.worn ?? 0) + tough * 0.45;
+        if (Math.max(tough, b.data.worn) > WALK.boulderTough * (b.r / 40)) {
           b.alive = false;
           cr.face.strain = 1;
           cr.face.happy = 1;
@@ -1178,6 +1321,15 @@ function boardWalk(w: World, g: Guy) {
     g.walkTo = null;
     const cr = w.creatures[g.ride];
     g.upsideT = cr ? cr.face.upsideT : 99;
+    // his ride is down to its last crumbs: somebody better, if there is one
+    if (cr && cr.stats.mass < WALK.crumbs && cr.ids.length < WALK.crumbs) {
+      const c = guyCentre(w, g);
+      if (w.creatures.some((o) => o.alive && o !== cr && !o.bridge && !o.aboard && o.stats.mass > WALK.crumbs * 1.4 && Math.abs(w.centroid(o).x - c.x) < o.stats.w / 2 + 200)) {
+        dismount(g);
+        g.offAt = w.t - 0.3;
+        R.spent = cr.id;
+      }
+    }
     // his ride went over the edge: he jumps for it
     if (cr) {
       const c = guyCentre(w, g);
@@ -1203,7 +1355,7 @@ function boardWalk(w: World, g: Guy) {
   let best: Creature | null = null,
     bd: number = WALK.boardDist;
   for (const cr of w.creatures) {
-    if (!cr.alive || cr.bridge || w.t - cr.bornAt < WALK.boardAge || cr.stats.mass < 6) continue;
+    if (!cr.alive || cr.bridge || cr.aboard || cr.id === R.spent || w.t - cr.bornAt < WALK.boardAge || cr.stats.mass < 6) continue;
     let x0 = Infinity,
       x1 = -Infinity,
       y0 = Infinity,
@@ -1278,13 +1430,25 @@ function deaths(w: World, g: Guy) {
   if (!s && c.y > WALK.startY + 700) return die(w, g, 'fell');
   if (!s) {
     const h = R.hurdles.find((q) => q.kind === 'hole' && c.x >= q.x0 && c.x <= q.x1);
-    if (h && c.y > Math.max(h.y0, h.y1) + 420) return die(w, g, 'fell');
+    if (h && c.y > Math.max(h.y0, h.y1) + WALK.goneAt) return die(w, g, 'fell');
   }
   for (const h of R.hurdles) if (h.kind === 'spikes' && g.ride < 0 && c.x > h.x0 && c.x < h.x1 && Math.max(P.y[g.footL], P.y[g.footR]) > h.y0 - HAZ.spikeH + 4 && !isFinite(w.land!.deckY(c.x))) return die(w, g, 'spiked');
   for (const b of w.bodies) {
     if (!b.alive || b.kind !== 'boulder' || (b.data.sleep ?? 0) > w.t) continue;
     const v = F.hypot(b.x - b.sx, b.y - b.sy) / WORLD.dt;
-    if (v > 60 && g.ids.some((i) => F.hypot(P.x[i] - b.x, P.y[i] - b.y) < b.r + GUY.radius)) return die(w, g, 'squashed');
+    if (v > 60 && w.t > g.hopUntil && g.ids.some((i) => F.hypot(P.x[i] - b.x, P.y[i] - b.y) < b.r + GUY.radius)) {
+      if (b.data.bowled || g.ride < 0) return die(w, g, 'squashed');
+      // the first time it only bowls him off his ride, right over the top of it
+      b.data.bowled = 1;
+      g.hopFrom = g.ride;
+      dismount(g);
+      g.offAt = w.t;
+      g.hopUntil = w.t + 1.1;
+      fling(w, g, 90, 190);
+      setMood(w, g, 'flail');
+      w.emit({ type: 'bowled', x: c.x, y: c.y });
+      return;
+    }
   }
   // spikes take the feet off whoever stands in them
   if ((w.steps & 3) === 0) {

@@ -671,15 +671,32 @@ export const WALK = {
   climbSpring: 2,
   climbMax: 260,
   look: 26, // px ahead of the front foot a drop or wall stops it
+  liftMax: 2.5, // px per substep the ground may push somebody out and give them speed
+  goneAt: 190, // px down a hole: that was it
   panic: 230, // px: with the Eraser this close it jumps anyway
-  waitMax: 9, // s it dithers at an edge before it tries anyway
+  waitMax: 16, // s it dithers at an edge before it tries anyway
+  // a drawing that touches somebody is still a somebody of its own when it is...
+  wholeMin: 70, // px across at least,
+  wholeInside: 0.6, // with no more than this share of it on top of the other one,
+  wholeSize: 0.5, // and, if it is a single shape, this × the other one's size
+  // the last gasp: with the Eraser on its heels it always makes it, but leaves a piece behind
+  gasps: 2, // times per walk; after that it only gets as far as its legs carry it
+  gaspCost: 0.2, // share of the body the Eraser gets
+  // drawing in time
+  boost: 1.35, // × pace after a drawing got them over something...
+  boostT: 1.6, // s
+  swiftT: 2.8, // ...and for longer when nobody even had to stop
+  swiftInk: 60, // px of crayon for it, × how many in a row (at most 4)
   // Little Guy
   guySpeed: 74,
   boardDist: 120,
+  crumbs: 12, // points: with less than this left of his ride he looks for another
   boardAge: 0.75, // s after birth before he climbs on (let the birth land first)
   // the Eraser
   eraserStart: 640, // px behind the start
-  eraserLag: 860, // px: it never falls further back than this
+  eraserLag: 860, // px: it never falls further back than this...
+  eraserKind: 45, // ...for so many metres...
+  eraserNear: 640, // ...and then than this
   eraserV0: 58, // px/s at 0 m...
   eraserV1: 128, // ...rising to this...
   eraserFull: 900, // ...by this many metres
@@ -687,7 +704,13 @@ export const WALK = {
   eraserWake: 260, // px he walks before it appears
   // the party
   partyMax: 6,
-  follow: 70, // px between followers
+  follow: 34, // px between followers
+  trail: 300, // px: the furthest back a follower is meant to be
+  catchUp: 1.7, // × pace of somebody who has fallen behind
+  rideSize: 0.72, // whoever is under this × the carrier's size rides along...
+  rideMost: 150, // ...if no bigger than this (px)
+  ridersMax: 3,
+  rideHop: 0.42, // s to hop aboard
   // ink (px of line)
   inkMax: 1100,
   inkStart: 760,

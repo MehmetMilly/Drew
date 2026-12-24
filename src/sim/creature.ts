@@ -136,7 +136,7 @@ export interface Brain {
   halt: boolean;
   mode: 'idle' | 'walk' | 'reach' | 'guard' | 'intercept' | 'brace' | 'carry' | 'sleep';
   /** level plan (design §8) driving the walk/reach targets; 'toy' on the blank page */
-  plan: 'toy' | 'guard' | 'intercept' | 'brace' | 'hug' | 'carry' | 'escort' | 'score' | 'sumo' | 'walk' | 'bridge';
+  plan: 'toy' | 'guard' | 'intercept' | 'brace' | 'hug' | 'carry' | 'escort' | 'score' | 'sumo' | 'walk' | 'bridge' | 'ride';
   /** carry: the hands go for Little Guy himself */
   reachGuy: boolean;
   /** carry: spring legs jump now (a wall, ledge or gap ahead, or the goal above) */
@@ -241,6 +241,10 @@ export interface Creature {
   /** where it last made headway on the walk, and how often it has hopped there since */
   jamX: number;
   jams: number;
+  /** the walk: riding along on somebody bigger: who, the particle it stands on, since when */
+  aboard: { on: number; seat: number; since: number } | null;
+  /** the walk: × its pace while it catches up or celebrates */
+  hurry: number;
   push: number;
   stallT: number;
   /** the walk: it lies across something as a bridge (land.ts deck) */
