@@ -91,6 +91,8 @@ export const BEATS: Beat[] = [
   { kind: 'stamp', from: 170, weight: 1.6 },
   { kind: 'cage', from: 40, weight: 1.2 },
 ];
+/** How later walks may begin, so that no two feel the same. */
+export const OPENINGS: HurdleKind[][] = [['hole'], ['hole', 'cage'], ['drop', 'hole'], ['cliff', 'hole'], ['hole', 'bombs'], ['hole', 'cliff']];
 const OPENING: HurdleKind[] = ['hole', 'cage', 'bombs', 'hole', 'cliff', 'boulder'];
 
 export interface WalkRun {
@@ -212,6 +214,7 @@ function pickBeat(R: WalkRun): HurdleKind {
   if (R.beats < first.length) return first[R.beats];
   const m = R.genX / WALK.metre;
   const pool = BEATS.filter((b) => m >= b.from && !R.recent.includes(b.kind) && (b.kind !== 'cage' || !!R.def.friends?.length));
+  if (!pool.length) return 'hole'; // close to the start there may be nothing else yet
   let sum = 0;
   for (const b of pool) sum += b.weight;
   let t = R.rng() * sum;

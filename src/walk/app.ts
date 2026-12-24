@@ -2,7 +2,7 @@
 import { attachPen } from '../input/pen';
 import { crayon, CRAYONS, crayonById } from '../render/crayons';
 import { CLIP, META } from '../tuning';
-import { secondWind, type Friend } from '../sim/walk';
+import { OPENINGS, secondWind, type Friend } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
 import { openBook } from './book';
 import { openBox } from './box';
@@ -219,7 +219,12 @@ export class App {
     const a = p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: T, easing: 'cubic-bezier(.5,.1,.6,1)', fill: 'forwards' });
     ear.on.ui('page');
     a.onfinish = () => {
-      then();
+      // whatever happens on the other side, the crayon always comes off the screen
+      try {
+        then();
+      } catch (e) {
+        console.error(e);
+      }
       this.wiping = false;
       const b = p.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: -1 }], { duration: T * 1.1, delay: 40, easing: 'cubic-bezier(.4,0,.5,1)', fill: 'forwards' });
       b.onfinish = () => svg.remove();
@@ -295,7 +300,6 @@ export class App {
     startPlace(place ?? (n ? dayNumber() + n : 0));
     this.game.box = crayonBox();
     this.game.taken = new Set(S.friends.map((f) => f.name));
-    const openings = [['hole'], ['hole', 'cage'], ['drop', 'hole'], ['cliff', 'hole'], ['hole', 'bombs'], ['hole', 'cliff']] as const;
     if (n > 1) {
       const day = today();
       if (!S.wish || S.guide[S.wish]) S.wish = S.day.last !== day ? thingOfDay(dayNumber()) : nextWish(S.guide, n, null);
@@ -308,7 +312,7 @@ export class App {
         friends: this.lost(),
         best: S.best,
         graves: S.graves,
-        opening: n > 1 ? openings[Math.floor(Math.random() * openings.length)].slice() : undefined,
+        opening: n > 1 ? OPENINGS[Math.floor(Math.random() * OPENINGS.length)].slice() : undefined,
       },
       with_ && this.companion(with_),
     );
@@ -691,8 +695,9 @@ export class App {
     setTimeout(() => this.mode === 'band' && this.play(), 900);
   }
   private play() {
+    if (!this.home.band) return;
     this.band?.stop();
-    this.band = ear.band?.(this.home.band!.players, (id, s, midi) => this.home.note(id, s, midi), this.song) ?? null;
+    this.band = ear.band?.(this.home.band.players, (id, s, midi) => this.home.note(id, s, midi), this.song) ?? null;
     this.band?.start();
   }
   private nextSong() {

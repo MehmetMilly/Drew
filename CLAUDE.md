@@ -56,6 +56,8 @@ Each fact lives in exactly one doc. When play reveals a doc is wrong, fix the do
 - `npm run store`: icons, share picture and Google Play pictures, painted by the game into `public/`, `android/` and `store/`
 - `npm run android`: builds the test app (`android/app/build/outputs/apk/debug/app-debug.apk`); needs `ANDROID_HOME` and Java 21
 - `npm run android:release`: the signed bundle for Google Play (docs/release.md)
+- `npx tsx tools/monkey.mts [seconds] [seed]`: three careless players mash the real page; nothing may break
+- `npx tsx tools/appcheck.mts`: the Android side (shop, adverts, sharing, back button, links) against a stand-in phone
 - `npx tsx tools/walkbot.ts [runs]`, `tools/walkkinds.ts`, `tools/duelbot.ts [fights]`: robots that play walks, single problems and dares
 - `npm run shots`: classic scenes and frame strips into `review/`
 - `npm run shots:live`: drives the real toy page with a mouse pen and writes `review/live-pen.png`
