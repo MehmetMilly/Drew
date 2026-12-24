@@ -23,8 +23,10 @@ export interface Doodle {
   scars: [number, number][];
   loved?: boolean;
   temper?: Creature['temper'];
-  /** came in a link: who sent it */
+  /** where it came from, when nobody here drew it */
   from?: string;
+  /** dares won */
+  wins?: number;
 }
 
 export interface GuidePage {

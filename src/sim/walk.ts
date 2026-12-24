@@ -12,6 +12,7 @@ import { startProps } from './props';
 import { startDamage } from './damage';
 import { dismount, guyCentre, killGuy, setMood, spawnGuy, thinkGuy, type Guy } from './littleguy';
 import { homeStep, planHome } from './home';
+import { duelStep, planDuel } from './duel';
 import type { Pt } from './geom';
 import type { Creature } from './creature';
 import type { Body, World } from './world';
@@ -414,6 +415,7 @@ export function leap(w: World, cr: Creature, dx: number, up: number, cap = 900) 
 /** One creature's plan for this step of the walk. */
 export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
   if (w.home) return planHome(w, cr, c);
+  if (w.duel) return planDuel(w, cr, c);
   const R = w.walk!,
     b = cr.brain,
     f = cr.face,
@@ -788,6 +790,7 @@ const stampPhase = (w: World, b: Body) => (w.t + b.data.at) % WALK.stampEvery;
 
 export function walkStep(w: World) {
   if (w.home) return homeStep(w);
+  if (w.duel) return duelStep(w);
   const R = w.walk!,
     g = w.guy!,
     P = w.P;

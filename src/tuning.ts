@@ -727,6 +727,40 @@ export const HOME = {
   tallest: 210, // px: anyone bigger is shrunk to fit in
 };
 
+/** A dare: two doodles on a scrap of ground (design.md §12, duel.ts). */
+export const DUEL = {
+  half: 280, // px: half the scrap they stand on
+  gap: 220, // px of nothing on either side of it
+  foeX: 150, // where the challenger waits (the player's comes to -foeX)
+  ready: 1.5, // s from birth to the bell
+  windup: 0.32, // s it crouches before running in
+  chargeUp: 26, // px a charge leaves the ground
+  chargeMax: 760, // px/s
+  restMin: 0.35, // s between charges...
+  restVar: 0.7, // ...plus up to this, by temper
+  dodge: 0.2, // chance to hop over somebody running in...
+  dodgeSpring: 0.45, // ...and with spring legs
+  dodgeUp: 130, // px
+  reach: 1.7, // × two radii: this near counts as touching
+  bonkMin: 130, // px/s they must close at for a knock
+  bonkMax: 900,
+  bonkEvery: 0.28, // s
+  bounce: 1.35, // × the closing speed, shared out by weight
+  heat: 0.09, // per s: knocks get harder as it goes on, so it always ends
+  lift: 0.42, // how much of a knock goes upward
+  snapAt: 520, // px/s: a knock this hard takes a limb off
+  snapNear: 120, // px from the knock to the join that goes
+  part: 26, // px/s per step: bodies inside each other drift apart
+  crumbAfter: 5, // s before the ends start to go
+  crumbEvery: 0.55, // s per bite
+  minWidth: 130,
+  outDepth: 90, // px below the ground: gone
+  inkMul: 1.2, // the player gets this much of the challenger's ink...
+  inkMin: 900, // ...but at least this (px)
+  inkMax: 3200,
+  cardGround: 0.5, // where the ground is on screen once the card is up
+};
+
 /** What carries over between walks. */
 export const META = {
   friendsMax: 80,

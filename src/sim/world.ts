@@ -17,6 +17,7 @@ import { preHazards, postHazards, asleep, attacking } from './hazards';
 import { actuateGuy, GUY_OWNER, type Guy } from './littleguy';
 import { levelStep, spikeCut, type LevelRun } from './level';
 import { Land } from './land';
+import type { DuelRun } from './duel';
 import type { HomeRun } from './home';
 import { bridgeOver, spansHurdle, walkStep, type WalkRun } from './walk';
 import { damageMotion, damageStep } from './damage';
@@ -151,6 +152,8 @@ export class World {
   walk: WalkRun | null = null;
   /** Home (home.ts): the same ground and bodies, nobody going anywhere */
   home: HomeRun | null = null;
+  /** a dare (duel.ts): two doodles on a scrap of ground */
+  duel: DuelRun | null = null;
   /** solid page edges (the walk has none) */
   x0 = 0;
   x1: number = WORLD.W;

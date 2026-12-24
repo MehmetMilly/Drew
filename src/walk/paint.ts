@@ -9,7 +9,7 @@ import { crayon, mix } from '../render/crayons';
 import type { Mood } from '../render/face';
 import { boilFrame } from '../render/boil';
 import { strokeWidths, type WetStroke } from '../game/ink';
-import { drawActors, drawBlank, drawEraser, drawPlane } from './actors';
+import { drawActors, drawBlank, drawEraser, drawNibblers, drawPlane } from './actors';
 import { drawFar, drawWeather, placeAt, type View } from './scenery';
 import { drawGround, drawRoad } from './ground';
 import { GuyPainter, type GuyAct } from './guy';
@@ -103,10 +103,11 @@ export class WalkPainter {
     this.water(g, v, o.t, true);
     this.fx.draw(g);
 
-    if (!w.home) {
+    if (!w.home && !w.duel) {
       drawBlank(g, w, R, v, o.t);
       this.rub = drawEraser(g, R, v, o.t, eye, o.base);
     }
+    if (w.duel) drawNibblers(g, w.duel, o.t, w.t, w.walk!.genY);
     o.overlay?.(g);
     this.wetInk(g, o.wet, o.wetDry, o.color, o.t);
     this.drawPlates(g, v, o.alpha, o.t);

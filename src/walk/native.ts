@@ -11,3 +11,23 @@ export function buzz(k: keyof typeof PATTERNS) {
     /* no motor */
   }
 }
+
+/** The phone's own share sheet, or the clipboard. Returns how it went. */
+export async function share(o: { text: string; url?: string; file?: File }): Promise<'shared' | 'copied' | 'no' | 'failed'> {
+  const data: ShareData = o.file ? { files: [o.file], text: o.text } : { text: o.text, url: o.url };
+  try {
+    if (navigator.share && (!o.file || navigator.canShare?.(data))) {
+      await navigator.share(data);
+      return 'shared';
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return 'no';
+  }
+  if (o.file) return 'failed';
+  try {
+    await navigator.clipboard.writeText(`${o.text} ${o.url ?? ''}`.trim());
+    return 'copied';
+  } catch {
+    return 'failed';
+  }
+}

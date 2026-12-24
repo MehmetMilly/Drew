@@ -141,6 +141,16 @@ canvas#page {
   right: calc(var(--r) - 8px);
   top: calc(var(--t) - 6px);
 }
+.leave {
+  position: absolute;
+  right: calc(var(--r) - 8px);
+  top: calc(var(--t) - 6px);
+  transition: opacity 200ms;
+}
+#ui .leave.off {
+  opacity: 0;
+  pointer-events: none;
+}
 .place {
   position: absolute;
   left: 0;
@@ -692,6 +702,64 @@ input:focus-visible {
   opacity: 1;
   font-size: 21px;
   border-color: var(--ink);
+}
+
+/* ---- dares */
+.daretop {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.daretop canvas {
+  flex: none;
+  margin: -46px 0 -4px -6px;
+}
+.daretop p {
+  margin: 6px 0 0;
+  font-size: 20px;
+  line-height: 1.18;
+}
+.floored {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 8px 6px 0;
+}
+.floored .last {
+  flex: none;
+  animation: tip 620ms 260ms var(--pop) both;
+}
+.floored .why {
+  text-align: left;
+  max-width: 210px;
+}
+@keyframes tip {
+  from {
+    transform: translateY(-40px);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(84deg);
+  }
+}
+#ui .fought {
+  margin-top: 0;
+  font-size: 50px;
+  text-align: center;
+}
+#ui .btn.plain {
+  flex: 1;
+}
+.fight .row + .row {
+  margin-top: 12px;
+}
+.title .vs {
+  padding: 0 20px;
+  font-family: 'Gochi Hand', cursive;
+  font-size: clamp(44px, 13vw, 74px);
+  line-height: 0.95;
+  margin-top: 3vh;
 }
 
 /* ---- post */

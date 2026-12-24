@@ -463,6 +463,35 @@ export const sound = {
         else if (e.text === 'drowned') world1('splash', x, 2), M.drownBubbles(x);
         else S.poof(x, 0.9);
         break;
+      // ---- a dare
+      case 'bell':
+        for (const [d, k] of [[0, 1], [0.16, 0.8]] as const) note('glock', 79, now() + d, 0.7, 0.7 * k, b.world, 0.4), note('glock', 91, now() + d, 0.5, 0.35 * k, b.world, 0.4);
+        hit('crash', now(), 0.4, b.world);
+        break;
+      case 'windup':
+        M.creak(x, 0.35, 330);
+        feel('effort', 0.05);
+        break;
+      case 'bonk': {
+        const v = Math.min(1, (e.v ?? 0) / 900);
+        S.bonk(x, 0.55 + 0.45 * v);
+        world1('slap', x, -6 + 7 * v, 1.1 - 0.35 * v);
+        if (v > 0.5) S.boing(x, size, 0.5 * v), hit('tomL', now(), 0.6 * v, b.world);
+        if (v > 0.35) duck(5 * v, 0.1);
+        feel('ow', 0.05);
+        break;
+      }
+      case 'crumble':
+        if (gate('crumble', 0.2)) M.nibble(x), S.poof(x, 0.35);
+        break;
+      case 'out':
+        S.fallWhistle(x);
+        feel('wah');
+        break;
+      case 'duelOver':
+        shot('cheer', { bus: b.world, db: -2, delay: 0.55 });
+        sparkle(0.4, 6, 0.35);
+        break;
       case 'secondWind':
         quietUntil = 0;
         sparkle(0, 9, 0.45);
@@ -488,7 +517,7 @@ export const sound = {
       let sx = 0;
       if (g.alive && g.ids.length) {
         for (const q of g.ids) sx += w.P.x[q];
-        gx = sx / g.ids.length;
+        gx = w.duel ? 0 : sx / g.ids.length; // a dare is heard from the middle of the scrap
       }
       setPanView(gx + 60, 760);
     } else setPanView(360, 720);

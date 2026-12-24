@@ -38,6 +38,11 @@ export const LINES = {
   tag: ['got you!', 'tag!', 'your turn!', 'ha!'],
   guyHome: ['shall we?', 'hi!', 'nice day for it', 'I forgot my keys', 'this is fine', 'ready when you are'],
   wished: ["that's it!!", 'YES', 'perfect!', 'exactly that!', "it's beautiful"],
+  bell: ['GO!', 'FIGHT!', 'BONK!', 'off you go!'],
+  knock: ['BONK', 'BOF', 'DONK', 'WHAP', 'SPLONK', 'BOING', 'POW'],
+  boast: ['come on then', 'is that a pencil?', 'I do push-ups', 'I ate a crayon', 'who drew you', "I'm undefeated", 'mind the edge'],
+  out: ['waaaaah', 'worth iiiit', 'tell my muuum', 'nooooo', 'byeeee'],
+  won: ['HA!', 'who is next', 'I meant to do that', 'champion!', 'easy', 'again!'],
   notWish: ['close enough', 'not quite', 'hm. no', "that's not one"],
 } as const;
 

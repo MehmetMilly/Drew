@@ -165,6 +165,36 @@ export function doodleCard(S: Sheets, d: Doodle, a: DoodleActions) {
   );
 }
 
+/** Send this one to somebody, or have a go yourself. */
+export function dareCard(S: Sheets, d: Doodle, a: { send(): void; tryIt(): void; close(): void }) {
+  const him = portrait(d.id, { strokes: inkOf(d), color: d.color, scars: d.scars }, 128, 'angry');
+  return S.show(
+    [
+      el('div', 'daretop', [him, el('div', '', [el('h2', '', 'Dare'), el('p', '', `${d.name} waits inside a link. Whoever opens it draws somebody to push ${d.name} off the page.`)])]),
+      ...(d.wins ? [el('div', 'facts', [el('span', '', d.wins === 1 ? 'one win so far' : `${d.wins} wins so far`)])] : []),
+      el('div', 'row', [button({ icon: 'sword', cls: 'btn round', aria: 'Fight it yourself', tap: a.tryIt }), button({ icon: 'share', label: 'send', cls: 'btn main', tap: a.send })]),
+    ],
+    { cls: 'doodle darecard', onClose: a.close },
+  );
+}
+
+/** How a dare went. */
+export function foughtCard(S: Sheets, o: { won: boolean; mine: Drawn; foe: { name: string; strokes: { x: number; y: number }[][]; color: number }; bonks: number; movesIn: boolean }, a: { again(): void; home(): void; send(): void }) {
+  const { won, mine, foe } = o;
+  const w = won ? mine : foe,
+    l = won ? foe : mine;
+  const kids: Node[] = [
+    el('h2', 'fought', `${w.name} wins`),
+    el('div', 'floored', [el('div', 'last', [portrait('f' + l.name + l.strokes.length, l, 92, 'dizzy')]), el('div', 'why', `${l.name} fell off the page after ${o.bonks === 1 ? 'one bonk' : o.bonks + ' bonks'}`)]),
+  ];
+  if (won) kids.push(el('div', 'stampbest', 'WON'));
+  if (o.movesIn) kids.push(el('div', 'hintline', `${foe.name} is moving in with you`));
+  if (won) kids.push(el('div', 'row', [button({ icon: 'share', label: 'dare them back', cls: 'btn main', tap: a.send })]));
+  const home = button({ icon: 'home', cls: 'btn round', aria: 'Home', tap: a.home });
+  kids.push(el('div', 'row', [home, button({ icon: 'again', label: 'again', cls: won ? 'btn plain' : 'btn main', tap: a.again })]));
+  return S.show(kids, { cls: 'over fight', stay: true });
+}
+
 export function letterCard(S: Sheets, o: { text: string[]; from: Doodle | null; wish: string; ends: number; day: number }, take: () => void) {
   const c = CRAYONS[(o.day * 5) % CRAYONS.length];
   const kids: Node[] = [];

@@ -1,9 +1,10 @@
 // The Long Walk on screen (design.md §12): the camera, the pen, time that nearly stops while you
 // draw, births, and everything that gets shouted. The rules are in sim/walk.ts.
-import { META, WALK, WALKVIEW, WORLD } from '../tuning';
+import { DUEL, META, WALK, WALKVIEW, WORLD } from '../tuning';
 import { World, type SimEvent } from '../sim/world';
 import { metres, startWalk, type Friend, type Hurdle, type WalkDef, type WalkRun } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
+import { startDuel } from '../sim/duel';
 import type { Creature } from '../sim/creature';
 import { NAMES } from '../sim/names';
 import type { LivePt } from '../input/pen';
@@ -14,6 +15,7 @@ import { WalkPainter } from './paint';
 import { atHome, placeAt, type View } from './scenery';
 import type { Screen } from './screen';
 import { Says, verdict } from './says';
+import type { Mood } from '../render/face';
 import { aThing } from './things';
 
 type Pt = { x: number; y: number };
@@ -71,6 +73,8 @@ export interface WalkHooks {
   guess(strokes: Pt[][]): { label: string; p: number }[];
   /** he got the thing he asked for */
   granted(thing: string): void;
+  /** a dare is settled: who the player drew, and whether it is still standing */
+  fought(won: boolean, mine: Drawn, bonks: number): void;
 }
 
 const DT = WORLD.dt;
@@ -147,13 +151,43 @@ export class WalkGame {
   }
 
   start(def: WalkDef, carry: Companion | null = null) {
+    const w = new World({ floor: false, wide: 3200, seed: def.seed });
+    startWalk(w, def);
+    this.carry = carry;
+    this.best = def.best ?? 0;
+    this.reset(w);
+    if (this.best > 60) this.R.signs.push({ x: this.best * WALK.metre, y: NaN, kind: 'best', text: 'best!' });
+    for (const g of def.graves ?? []) this.R.signs.push({ x: g.metres * WALK.metre, y: NaN, kind: 'grave', text: g.text });
+    this.painter.guyAct = carry ? 'none' : 'wave';
+  }
+
+  /** A dare: somebody is waiting on a scrap of ground. The player gets about as much ink. */
+  startDare(foe: Companion, seed: number) {
+    const w = new World({ floor: false, wide: 3200, seed });
+    startDuel(w, { seed, foe });
+    this.carry = null;
+    this.best = 0;
+    this.limit = Math.max(DUEL.inkMin, Math.min(DUEL.inkMax, DUEL.inkMul * foe.strokes.reduce((a, s) => a + lenOf(s), 0)));
+    this.reset(w);
+    const cr = w.creatures[w.duel!.foe];
+    if (cr) {
+      if (foe.temper) cr.temper = foe.temper;
+      cr.face.doubleBlink = false;
+      if (foe.scars.length) this.painter.creatures.patch(cr, foe.scars.map(([x, y]) => ({ x: DUEL.foeX + x, y: WALK.startY - 7 + y })));
+    }
+    this.boastAt = 2.2;
+    this.painter.guyAct = 'wave';
+  }
+  private limit = 0;
+  private boastAt = 0;
+
+  private reset(w: World) {
     atHome(null);
     this.grain.clear();
     this.wished.clear();
-    this.world = new World({ floor: false, wide: 3200, seed: def.seed });
-    startWalk(this.world, def);
-    this.R = this.world.walk!;
-    this.painter.reset(this.world);
+    this.world = w;
+    this.R = w.walk!;
+    this.painter.reset(w);
     this.wet = [];
     this.live = null;
     this.wetLen = 0;
@@ -171,14 +205,9 @@ export class WalkGame {
     this.idle = true;
     this.inkShown = 1;
     this.stuckShownFor = 0;
-    this.best = def.best ?? 0;
-    this.carry = carry;
     const t = this.target();
     Object.assign(this.cam, t);
     this.vel = { x: 0, y: 0, w: 0 };
-    if (this.best > 60) this.R.signs.push({ x: this.best * WALK.metre, y: NaN, kind: 'best', text: 'best!' });
-    for (const g of def.graves ?? []) this.R.signs.push({ x: g.metres * WALK.metre, y: NaN, kind: 'grave', text: g.text });
-    this.painter.guyAct = carry ? 'none' : 'wave';
   }
 
   /** The friend who comes along from the start hops in from the left. */
@@ -227,7 +256,26 @@ export class WalkGame {
     return this.s.h / (this.s.w / this.cam.w);
   }
 
+  /** Both of them, and the edges they might go over. */
+  private ringside(): { x: number; y: number; w: number } {
+    const w = this.world,
+      D = w.duel!;
+    const wide = this.s.w > this.s.h;
+    const tall = wide ? (WALKVIEW.tall * this.s.w) / this.s.h : 0;
+    let a = -DUEL.half - 60,
+      b = DUEL.half + 30;
+    if (D.phase !== 'wait') {
+      const xs = w.creatures.filter((c) => c.alive && !c.isPiece).map((c) => [w.centroid(c).x, c.stats.w / 2 + 70] as const);
+      if (xs.length) (a = Math.max(-DUEL.half - 90, Math.min(...xs.map(([x, r]) => x - r)))), (b = Math.min(DUEL.half + 90, Math.max(...xs.map(([x, r]) => x + r))));
+    }
+    const W = Math.max(tall, b - a, 470);
+    const H = this.s.h / (this.s.w / W);
+    const ground = this.told && !wide ? DUEL.cardGround : WALKVIEW.ground - 0.06; // the card needs the lower half
+    return { x: (a + b) / 2, y: WALK.startY - H * (ground - 0.5), w: W };
+  }
+
   private target(): { x: number; y: number; w: number } {
+    if (this.world.duel) return this.ringside();
     const w = this.world,
       R = this.R,
       g = w.guy!;
@@ -300,11 +348,13 @@ export class WalkGame {
   // ------------------------------------------------------------------- the pen
 
   private get budget() {
+    if (this.world.duel) return this.limit;
     return this.cast.length ? this.R.ink : WALKVIEW.firstInk;
   }
 
   down(p: LivePt) {
     if (this.paused || this.overT >= 0 || !this.world.guy?.alive) return;
+    if (this.world.duel && this.cast.length) return this.poke(p); // it is out of your hands now
     this.downAt = { x: p.x, y: p.y, t: this.now };
     this.live = { pts: [p], upAt: Infinity, width: null };
   }
@@ -386,9 +436,24 @@ export class WalkGame {
     }
   }
 
+  /** A dare: whatever was drawn starts on the left of the scrap, clear of the challenger. */
+  private corner(strokes: LivePt[][]): LivePt[][] {
+    const D = this.world.duel!;
+    const foe = this.world.creatures[D.foe];
+    let x0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const s of strokes) for (const p of s) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y));
+    const right = DUEL.foeX - (foe?.stats.w ?? 0) / 2 - 24;
+    let dx = Math.min(0, right - x1);
+    dx = Math.max(dx, D.x0 + 30 - (x0 + x1) / 2); // its middle stays over the ground
+    const dy = Math.min(0, WALK.startY - 8 - y1);
+    return dx || dy ? strokes.map((s) => s.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }))) : strokes;
+  }
+
   /** The ink is dry: whatever was drawn wakes up. */
   private birth() {
-    const strokes = this.wet.map((s) => s.pts);
+    const strokes = this.world.duel ? this.corner(this.wet.map((s) => s.pts)) : this.wet.map((s) => s.pts);
     this.wet = [];
     const used = this.wetLen;
     this.wetLen = 0;
@@ -424,7 +489,7 @@ export class WalkGame {
         cr.face.happy = 1.5;
         this.hooks.granted(hit.label);
       }
-      if (w.guy?.alive) this.guySays(hit ? this.says.line('wished') : this.says.meet(label), first ? 0.75 : 0.35);
+      if (w.guy?.alive && !w.duel) this.guySays(hit ? this.says.line('wished') : this.says.meet(label), first ? 0.75 : 0.35);
     }
     if (made.length) {
       this.nextColor();
@@ -576,6 +641,37 @@ export class WalkGame {
         case 'left':
         case 'fell':
           break;
+        // ---- a dare
+        case 'bell':
+          this.painter.plates = [];
+          fx.say('bell', S.line('bell'), () => ({ x: this.cam.x, y: WALK.startY - 300 }), { size: 78, life: 0.8 });
+          fx.shake = Math.max(fx.shake, 5);
+          break;
+        case 'windup':
+          if (cr) fx.burst(x, w.land!.floor(x), 3, '#fff', { shape: 'puff', r: 7, g: -20, speed: 90 });
+          break;
+        case 'bonk': {
+          const k = Math.min(1, (e.v ?? 0) / 1000);
+          fx.shake = Math.max(fx.shake, 5 + 13 * k);
+          fx.ring(x, y, 60 + 90 * k, '#FFFFFF', 0.28);
+          fx.burst(x, y, 6 + Math.round(12 * k), ['#F2C230', '#FFFFFF', '#FF9BB0'], { shape: 'star', r: 8 + 5 * k, speed: 300 + 420 * k, up: 90 });
+          fx.say('bonk' + (w.duel!.bonks % 2), S.line('knock'), () => ({ x, y: y - 46 }), { size: 30 + 30 * k, life: 0.55, wait: 0.02 });
+          this.freeze = 0.03 + 0.06 * k;
+          if (cr) this.wound(x, y);
+          break;
+        }
+        case 'crumble':
+          fx.burst(x, y, 9, ['#FF9BB0', '#E57A93', '#1B1B1F'], { shape: 'crumb', r: 7, speed: 190, up: 60 });
+          break;
+        case 'out':
+          if (cr) this.creatureSays(cr, S.line('out'));
+          break;
+        case 'duelOver': {
+          const c = w.creatures.find((q) => q.alive && !q.isPiece);
+          if (c) this.creatureSays(c, S.line('won'), 0.7);
+          this.painter.guyAct = 'cheer';
+          break;
+        }
         case 'guyDied':
           this.ghost = { x, y, t0: this.now };
           fx.shake = 14;
@@ -641,9 +737,16 @@ export class WalkGame {
     g.clearRect(0, 0, this.s.canvas.width, this.s.canvas.height);
     const wet = this.live ? [...this.wet, this.live] : this.wet;
     const dry = this.live || !this.wet.length ? 0 : Math.min(1, (now - this.lastUp) / dryFor);
-    P.draw(g, this.view, { alpha: Math.min(1, this.acc / DT), t: now, dt, base: this.cam.y + this.view.h * (WALKVIEW.ground - 0.5), wet, wetDry: dry, color: this.color, overlay: (q) => this.overlay(q, now, dt) });
+    P.draw(g, this.view, { alpha: Math.min(1, this.acc / DT), t: now, dt, base: this.cam.y + this.view.h * (WALKVIEW.ground - 0.5), wet, wetDry: dry, color: this.color, mood: w.duel ? (cr) => this.fighting(cr) : undefined, overlay: (q) => this.overlay(q, now, dt) });
     this.crayonBar(g, dt);
     void R;
+  }
+
+  private fighting(cr: Creature): Mood | null {
+    const D = this.world.duel!;
+    if (D.phase === 'over') return cr.isPiece ? 'scared' : 'joy';
+    if (D.phase === 'wait') return 'proud';
+    return D.fighters.get(cr.id)?.move === 'windup' ? 'strain' : 'angry';
   }
 
   private after(now: number, dt: number) {
@@ -667,6 +770,19 @@ export class WalkGame {
       if (this.painter.rub && Math.random() < dt * 40) this.painter.fx.burst(this.painter.rub.x, this.painter.rub.y, 1, ['#FF9BB0', '#E57A93', '#C9C2B4'], { shape: 'crumb', r: 6, speed: 300 });
     }
     if (R.overAt >= 0 && this.overT < 0) this.overT = now;
+    const D = w.duel;
+    if (D) {
+      if (D.phase === 'wait' && w.t > this.boastAt) {
+        this.boastAt = w.t + 4.5 + 2 * Math.random();
+        const foe = w.creatures[D.foe];
+        if (foe?.alive && !this.drawing) this.creatureSays(foe, this.says.line('boast'));
+      }
+      if (this.overT >= 0 && !this.told && now - this.overT > 2.1) {
+        this.told = true;
+        this.hooks.fought(D.winner === 0, this.cast.find((c) => w.creatures[c.id]?.alive && !w.creatures[c.id].isPiece) ?? this.cast[0], D.bonks);
+      }
+      return;
+    }
     if (this.overT >= 0 && !this.told && now - this.overT > 1.5) {
       this.told = true;
       this.hooks.over({
@@ -799,9 +915,9 @@ export class WalkGame {
   private crayonBar(g: CanvasRenderingContext2D, dt: number) {
     const s = this.s;
     const spent = this.wetLen;
-    const left = this.cast.length ? Math.max(0, (this.R.ink - spent) / WALK.inkMax) : Math.max(0, 1 - spent / WALKVIEW.firstInk);
+    const left = this.world.duel ? Math.max(0, 1 - spent / this.limit) : this.cast.length ? Math.max(0, (this.R.ink - spent) / WALK.inkMax) : Math.max(0, 1 - spent / WALKVIEW.firstInk);
     this.inkShown += (left - this.inkShown) * Math.min(1, dt * 14);
-    if (this.overT >= 0) return;
+    if (this.overT >= 0 || (this.world.duel && this.cast.length)) return;
     const c = crayon(this.color);
     const W = Math.min(330, s.w * 0.62);
     const y = s.h - s.safe.b - 38;

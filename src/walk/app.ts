@@ -6,12 +6,13 @@ import { secondWind, type Friend } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
 import { openBook } from './book';
 import { openBox } from './box';
-import { doodleCard, letterCard, overCard, pauseCard, settingsCard } from './cards';
+import { dareCard, doodleCard, foughtCard, letterCard, overCard, pauseCard, settingsCard } from './cards';
+import { dareLink, dareWords, takeDare, type Dare } from './dares';
 import { HOUSE_NAMES, houseLevel } from './cottage';
 import { button, el, icon, m, Sheets, uiSound } from './dom';
 import { ear, listen, type Band } from './ear';
 import { WalkGame, type Companion, type Drawn, type RunEnd } from './game';
-import { HomePage } from './homepage';
+import { fit, HomePage } from './homepage';
 import { letter } from './letters';
 import { placeAt, PLACES, startPlace } from './scenery';
 import { Screen } from './screen';
@@ -20,9 +21,9 @@ import { addStubs, crayonBox, dayNumber, guideCrayon, inkOf, keep, newId, packIn
 import { strangers } from './strangers';
 import { aThing, inGuide, nextWish, thingOfDay } from './things';
 import { guess, loadGuess } from './guessing';
-import { buzz } from './native';
+import { buzz, share } from './native';
 
-type Mode = 'home' | 'walk' | 'over' | 'band';
+type Mode = 'home' | 'walk' | 'over' | 'band' | 'duel';
 
 export class App {
   screen: Screen;
@@ -40,6 +41,7 @@ export class App {
   private dash = el('div', 'dash off');
   private bandBar = el('div', 'bandbar off');
   private toastEl = el('div', 'toast');
+  private leave = button({ icon: 'close', cls: 'icon leave off', aria: 'Go home', tap: () => this.wipe(() => this.goHome()) });
   private last = 0;
   private windUsed = false;
   private counted = 0;
@@ -73,10 +75,11 @@ export class App {
         const g = w.guy;
         const gx = g?.alive ? guyCentre(w, g).x : (w.walk?.far ?? 0);
         const E = w.walk!.eraser;
-        ear.on.frame(w, scale, { scene: this.mode === 'over' ? 'over' : 'walk', place: PLACES.indexOf(placeAt(gx).a), drawing: this.game.drawing, paused: this.game.paused, danger: E.awakeAt < 0 ? 0 : Math.max(0, Math.min(1, 1 - (gx - E.x) / 620)), riding: !!g && g.ride >= 0 });
+        ear.on.frame(w, scale, { scene: this.mode === 'over' ? 'over' : this.mode === 'duel' ? 'duel' : 'walk', place: PLACES.indexOf(placeAt(gx).a), drawing: this.game.drawing, paused: this.game.paused, danger: E.awakeAt < 0 ? 0 : Math.max(0, Math.min(1, 1 - (gx - E.x) / 620)), riding: !!g && g.ride >= 0 });
       },
       guess: (s) => guess(s),
       granted: (t) => this.granted(t),
+      fought: (won, mine, bonks) => this.fought(won, mine, bonks),
     });
     this.game.taught = new Set(S.taught);
     this.game.onTaught = (k) => (S.taught.push(k), keep());
@@ -92,7 +95,7 @@ export class App {
 
     this.hud.append(this.metresEl, this.wishEl, button({ icon: 'pause', cls: 'icon pause', aria: 'Pause', tap: () => this.pause() }), this.placeEl);
     this.buildDash();
-    ui.append(this.hud, this.title, this.dash, this.bandBar, this.toastEl);
+    ui.append(this.hud, this.title, this.dash, this.bandBar, this.leave, this.toastEl);
     uiSound((k) => ear.on.ui(k));
 
     attachPen(page, {
@@ -120,8 +123,14 @@ export class App {
     void loadGuess();
     this.volumes();
 
+    const link = takeDare();
+    addEventListener('hashchange', () => {
+      const d = takeDare();
+      if (d) this.wipe(() => this.ring({ ...d, id: newId() }));
+    });
     const q = import.meta.env.DEV ? new URLSearchParams(location.search) : new URLSearchParams();
-    if (!S.walks && !S.friends.length && !q.has('home')) this.setOff(null, +(q.get('place') ?? 0));
+    if (link) this.ring({ ...link, id: newId() });
+    else if (!S.walks && !S.friends.length && !q.has('home')) this.setOff(null, +(q.get('place') ?? 0));
     else if (q.has('place')) this.setOff(null, +q.get('place')!);
     else this.goHome();
     requestAnimationFrame((t) => this.frame(t));
@@ -235,6 +244,7 @@ export class App {
 
   private underWay() {
     this.title.classList.add('off');
+    if (this.mode === 'duel') return;
     this.hud.classList.remove('off');
   }
 
@@ -408,7 +418,8 @@ export class App {
     this.sheets.close(true);
     this.hud.classList.add('off');
     this.title.classList.add('off');
-    this.dash.classList.remove('off');
+    this.leave.classList.add('off');
+    this.dash.classList.remove('off', 'low');
     this.home.post = save().walks > 0 && save().letter !== today();
     const was = this.home.world ? this.houseWas : houseLevel(save().metres);
     this.home.start([...fresh, ...this.fresh]);
@@ -468,9 +479,80 @@ export class App {
     });
   }
 
+  // ---------------------------------------------------------------------- dares
+
+  /** Whoever is waiting on the scrap: from a link, or somebody from Home. */
+  private foe: (Dare & { id: string }) | null = null;
+
   private dare(d: Doodle) {
-    void d;
-    this.toast('soon');
+    this.dash.classList.add('low');
+    dareCard(this.sheets, d, {
+      send: () => void this.send(d),
+      tryIt: () => this.wipe(() => this.ring({ id: d.id, name: d.name, strokes: inkOf(d), color: d.color, label: d.label, p: d.p, temper: d.temper ?? 'sweet', wins: d.wins ?? 0, beat: '' })),
+      close: () => this.dash.classList.remove('low'),
+    });
+  }
+
+  private async send(d: Doodle, beat = '') {
+    const r = await share({ text: dareWords(d, beat), url: dareLink(d, beat) });
+    if (r === 'copied') this.toast('link copied. now paste it to a friend');
+    else if (r === 'failed') return this.toast('this browser cannot share');
+    else if (r === 'no') return;
+    ear.on.ui('stick');
+  }
+
+  /** Two doodles, one scrap of paper. */
+  private ring(foe: Dare & { id: string }) {
+    this.sheets.close(true);
+    this.foe = foe;
+    this.mode = 'duel';
+    this.dash.classList.add('off');
+    this.hud.classList.add('off');
+    startPlace([...foe.name].reduce((a, c) => a + c.codePointAt(0)!, 0) % 5);
+    this.game.box = crayonBox();
+    this.game.wish = null;
+    this.game.taken = new Set([...save().friends.map((f) => f.name), foe.name]);
+    this.game.startDare({ id: foe.id, name: foe.name, strokes: fit(foe.strokes, 240), color: foe.color, label: foe.label, p: foe.p, temper: foe.temper, scars: [] }, Math.floor(Math.random() * 1e9));
+    ear.on.scene(this.game.world, 'duel');
+    this.title.textContent = '';
+    this.title.append(
+      el('div', 'vs', foe.beat ? `${foe.name} beat ${foe.beat}` : `${foe.name} wants a fight`),
+      el('p', '', foe.beat ? 'draw somebody to get even' : `draw somebody to push ${foe.name} off`),
+    );
+    this.title.classList.remove('off');
+    this.leave.classList.remove('off');
+  }
+
+  private fought(won: boolean, mine: Drawn, bonks: number) {
+    const S = save(),
+      foe = this.foe!;
+    this.mode = 'over';
+    this.leave.classList.add('off');
+    let own: Doodle | undefined;
+    if (won) {
+      S.duels.won++;
+      const id = newId();
+      settle((own = { id, name: mine.name, ink: packInk(mine.strokes), color: mine.color, label: mine.label, p: mine.p, born: today(), walks: 0, metres: 0, scars: mine.scars, temper: mine.temper, wins: 1 }));
+      this.fresh.push(id);
+    } else S.duels.lost++;
+    // somebody else's doodle, beaten: it lives here now
+    const stranger = !S.friends.some((f) => f.id === foe.id);
+    const movesIn = won && stranger;
+    if (movesIn) {
+      settle({ id: foe.id, name: foe.name, ink: packInk(foe.strokes), color: foe.color, label: foe.label, p: foe.p, born: today(), walks: 0, metres: 0, scars: [], temper: foe.temper, from: 'a dare', wins: foe.wins });
+      this.fresh.push(foe.id);
+    }
+    const f = S.friends.find((q) => q.id === foe.id);
+    if (f && !won) f.wins = (f.wins ?? 0) + 1;
+    keep();
+    buzz(won ? 'win' : 'knock');
+    if (won) ear.on.ui('best');
+    else ear.on.over(false);
+    foughtCard(this.sheets, { won, mine, foe, bonks, movesIn }, {
+      again: () => this.wipe(() => this.ring(foe)),
+      home: () => this.wipe(() => this.goHome()),
+      send: () => own && void this.send(own, foe.name),
+    });
   }
 
   private readPost() {

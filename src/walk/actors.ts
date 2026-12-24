@@ -1,6 +1,7 @@
 // What comes at the party on the walk: bombs from a paper plane, crumpled paper balls, scissors,
 // rubber stamps, smudgers, caged doodles, and behind everyone, the Eraser.
-import { HAZ, WALK } from '../tuning';
+import { DUEL, HAZ, WALK } from '../tuning';
+import type { DuelRun } from '../sim/duel';
 import type { Body, World } from '../sim/world';
 import type { WalkRun } from '../sim/walk';
 import { hashNoise } from '../sim/rng';
@@ -558,14 +559,35 @@ export function drawEraser(g: Ctx, R: WalkRun, v: View, t: number, eye: { x: num
   if (E.x < v.x - 260) return null;
   const slow = R.overAt >= 0 ? 0.4 : 1;
   const u = Math.sin(t * 2.6 * slow);
-  const H = 300,
-    W = 158;
   const mid = lerp(v.y + 210, ground - 40, 0.62);
   const y = mid + u * Math.min(230, v.h * 0.22);
-  const x = E.x - W * 0.36 + Math.sin(t * 13) * 5;
+  eraserAt(g, E.x - 158 * 0.36 + Math.sin(t * 13) * 5, y, 0.13 - Math.cos(t * 2.6 * slow) * 0.1, 1, 1, eye);
+  return { x: E.x, y: y + (u > 0 ? 150 : -150) * 0.6 };
+}
+
+/** Two small ones nibble at the ends of the scrap in a dare. */
+export function drawNibblers(g: Ctx, D: DuelRun, t: number, now: number, base: number) {
+  const since = now - D.at - DUEL.crumbAfter + 1.1;
+  if (D.phase === 'wait' || D.phase === 'ready' || (D.phase === 'fight' && since < 0)) return;
+  if (D.phase === 'over' && D.x0 === -DUEL.half) return; // it was over before they came
+  const inn = D.phase === 'over' ? 1 : Math.min(1, since / 0.8);
+  const rest = D.phase === 'over' || D.x1 - D.x0 <= DUEL.minWidth;
+  for (const s of [-1, 1]) {
+    const edge = s < 0 ? D.x0 : D.x1;
+    const rub = rest ? 0 : Math.sin(t * 21 + s) * 16;
+    const x = edge + s * (30 + (1 - inn) * (1 - inn) * 420),
+      y = base + 6 + rub;
+    eraserAt(g, x, y, s * (0.3 + (rest ? 0.1 * Math.sin(t * 2) : 0)), 0.4, -s, { x: 0, y: base - 90 });
+  }
+}
+
+function eraserAt(g: Ctx, x: number, y: number, rot: number, k: number, flip: number, eye: { x: number; y: number }) {
+  const H = 300,
+    W = 158;
   g.save();
   g.translate(x, y);
-  g.rotate(0.13 - Math.cos(t * 2.6 * slow) * 0.1);
+  g.rotate(rot);
+  g.scale(k * flip, k);
   g.lineJoin = 'round';
   const slab = () => {
     g.beginPath();
@@ -598,14 +620,14 @@ export function drawEraser(g: Ctx, R: WalkRun, v: View, t: number, eye: { x: num
   g.font = '40px "Gochi Hand", cursive';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('oops', 0, H * 0.3);
+  if (flip > 0) g.fillText('oops', 0, H * 0.3);
   g.restore();
   slab();
   g.strokeStyle = INK;
   g.lineWidth = 6;
   g.stroke();
-  const dx = eye.x - x,
-    dy = eye.y - (y - 70),
+  const dx = (eye.x - x) * flip,
+    dy = eye.y - (y - 70 * k),
     d = Math.hypot(dx, dy) || 1;
   const near = clamp(1 - dx / 420, 0, 1);
   eyes(g, 8, -74, 24, 31, [dx / d, dy / d], 0.35 + near * 0.6, 0.34 - near * 0.3);
@@ -628,5 +650,4 @@ export function drawEraser(g: Ctx, R: WalkRun, v: View, t: number, eye: { x: num
     g.stroke();
   }
   g.restore();
-  return { x: E.x, y: y + (u > 0 ? H / 2 : -H / 2) * 0.6 };
 }
