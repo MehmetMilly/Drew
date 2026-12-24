@@ -9,7 +9,7 @@ The next version is built and playable: the Long Walk, Home, band, Field Guide, 
 - A look at the game and an opinion.
 - Google Play and AdMob accounts (`docs/release.md` §1).
 - A real Android phone to try it on. It has only run in desktop browsers so far; the machine it was built on can't run a phone emulator at a useful speed.
-- Permission to put the new version on drew-game.vercel.app. Dares point there, and it still serves the first version.
+- Permission to put the new version on drew.skyzad.com. Dares point there, and it still serves the first version.
 
 ## Known and not done
 

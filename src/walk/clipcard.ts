@@ -9,6 +9,8 @@ export interface CardText {
   sub: string;
   /** the number everybody compares */
   big: string;
+  /** the question at the very end */
+  ask?: string;
   /** the message that goes with the file */
   share: string;
 }
@@ -53,6 +55,6 @@ export function drawCard(t: CardText): (g: CanvasRenderingContext2D, u: number) 
     g.textAlign = 'center';
     g.fillStyle = INK;
     line(g, 'Drew', 1168, 120, '"Gochi Hand", cursive', 540);
-    line(g, 'everything you draw comes alive', 1222, 36, '"Patrick Hand", sans-serif', 600);
+    line(g, t.ask ?? 'everything you draw comes alive', 1222, t.ask ? 50 : 36, '"Patrick Hand", sans-serif', 600);
   };
 }

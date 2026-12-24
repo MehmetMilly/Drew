@@ -20,7 +20,7 @@ export interface Dare {
   beat: string;
 }
 
-export const SITE = 'https://drew-game.vercel.app/';
+export const SITE = 'https://drew.skyzad.com/';
 const TEMPERS: Creature['temper'][] = ['sweet', 'jumpy', 'proud', 'sleepy', 'grumpy'];
 const VERSION = 1;
 
@@ -69,7 +69,8 @@ export function dareLink(d: Doodle, beat = ''): string {
 }
 
 /** What goes in the message, above the link. */
-export function dareWords(d: Doodle, beat = ''): string {
+export function dareWords(d: Doodle, beat = '', lostTo = ''): string {
+  if (lostTo) return `${lostTo} pushed ${d.name} off the page. ${d.name} wants a word:`;
   if (beat) return `${d.name} just pushed ${beat} off the page. Your turn:`;
   const it = d.label && d.p > 0.3 ? `This is ${d.name}, ${aThing(d.label)}.` : `This is ${d.name}. I drew it.`;
   return `${it} Draw something that can push ${d.name} off the page:`;

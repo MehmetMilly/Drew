@@ -15,6 +15,8 @@ export class Screen {
   private skyKey = '';
   private avg = 6;
   private cool = 0;
+  /** the resolution to change to before the next picture */
+  private next = 0;
   onResize: (() => void)[] = [];
 
   constructor(
@@ -33,6 +35,7 @@ export class Screen {
     this.max = Math.min(2.5, devicePixelRatio || 1);
     this.dpr = Math.min(this.dpr, this.max);
     if (this.dpr < 1) this.dpr = 1;
+    this.next = this.dpr;
     this.safe = safeInsets();
     const s = Math.min(1.5, this.max);
     this.back.width = Math.round(this.w * s);
@@ -60,11 +63,18 @@ export class Screen {
     return this.avg < 9;
   }
 
+  /** Before a frame is painted: a canvas forgets its picture when its size changes, so never after. */
+  begin() {
+    if (!this.next || this.next === this.dpr) return;
+    this.dpr = this.next;
+    this.size();
+  }
+
   /** Called with the ms of work each frame took. */
   adapt(ms: number) {
     this.avg = this.avg * 0.94 + ms * 0.06;
     if (--this.cool > 0) return;
-    if (this.avg > 11 && this.dpr > 1.25) (this.dpr = Math.max(1.25, this.dpr - 0.25)), (this.cool = 50), this.size();
-    else if (this.avg < 5 && this.dpr < this.max) (this.dpr = Math.min(this.max, this.dpr + 0.25)), (this.cool = 260), this.size();
+    if (this.avg > 11 && this.dpr > 1.25) (this.next = Math.max(1.25, this.dpr - 0.25)), (this.cool = 50);
+    else if (this.avg < 5 && this.dpr < this.max) (this.next = Math.min(this.max, this.dpr + 0.25)), (this.cool = 260);
   }
 }

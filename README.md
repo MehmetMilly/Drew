@@ -4,7 +4,7 @@ Your terrible drawing opens its eyes, gets a name, and carries a very small man 
 
 ![Drew](store/feature.png)
 
-Live build: [drew-game.vercel.app](https://drew-game.vercel.app/)
+Live build: [drew.skyzad.com](https://drew.skyzad.com/)
 
 ## Play locally
 

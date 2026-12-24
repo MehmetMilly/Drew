@@ -127,7 +127,8 @@ function load() {
   void want('fx0')
     .then(() => want('pizz', 'uke', 'bass', 'drums', 'glock'))
     .then(() => want('fx1', 'whistle', 'clar'))
-    .then(() => want('rub', 'wild', 'kalim', 'tuba'));
+    .then(() => want('rub', 'wild', 'kalim', 'tuba'))
+    .then(() => want('fx2'));
 }
 
 export const sound = {
@@ -350,6 +351,73 @@ export const sound = {
         world1('slap', x, -2, 0.7);
         M.creak(x, 0.6, 180);
         feel('effort', 0.1);
+        break;
+      case 'swift': {
+        // a run of notes that climbs with every one in a row
+        const n = Math.min(6, e.v ?? 1);
+        for (let k = 0; k < 3 + Math.min(3, n); k++) note('glock', scaleNote(k + n, 72), now() + 0.06 * k, 0.3, 0.34, b.ui, 0.4);
+        guySays('yay', gx, 0.1);
+        break;
+      }
+      case 'crossed':
+        for (const k of [2, 4]) note('uke', scaleNote(k, 60), now() + 0.07 * k, 0.4, 0.42, b.ui, 0.3);
+        guySays('yay', gx, 0.15);
+        break;
+      case 'gasp':
+        world1('rip', x, 3);
+        S.whoosh(x, 220, 1, 0.5);
+        for (const [d, m] of [[0, 45], [0.12, 39]] as const) note('tuba', m, now() + d, 0.25, 0.7, b.world, 0.1);
+        guySays('eek', gx, 0.05);
+        break;
+      case 'stub':
+        world1('cork', x, -3, 1.3);
+        S.whoosh(x, 40, 0.5, 0.6);
+        break;
+      case 'aboard':
+        S.boing(x, size, 0.4);
+        world1('tap', x, -5, 1.4);
+        break;
+      case 'bowled':
+        S.bonk(x, 0.9);
+        S.boing(x, 90, 0.9);
+        guySays('eek', gx, 0.05);
+        break;
+      case 'flag':
+        world1('cork', x, 0, 1.2);
+        sparkle(0.05, 6, 0.36);
+        guySays('yay', gx, 0.2);
+        break;
+      case 'quick':
+        duck(8, 1.2);
+        for (const k of [0, 1, 2]) note('uke', 67 + k * 2, now() + 0.06 * k, 0.25, 0.5, b.ui, 0.15);
+        for (let k = 0; k < 6; k++) hit('wood', now() + 0.45 + k * 0.5, 0.32, b.ui, k % 2 ? 0.86 : 1);
+        break;
+      case 'arm':
+        world1(e.text === 'sword' ? 'shing' : 'bloom', x, 1);
+        for (const k of [0, 4, 7]) note('glock', 72 + k, now() + 0.05 * k, 0.4, 0.34, b.ui, 0.4);
+        break;
+      case 'thud':
+        world1('slam', x, -4, 1.3);
+        break;
+      case 'gearOver':
+        world1('sticks', x, -2, 1.2);
+        break;
+      case 'big':
+        if (e.text === 'cat') shot('meow', { bus: b.world, db: 0, delay: 0.25 });
+        else if (e.text === 'moon') shot('shimmer', { bus: b.world, db: 0, delay: 0.3 });
+        else if (e.text === 'sneeze') shot('sneeze', { bus: b.world, db: 0, delay: 0.1, jitter: 0 });
+        else if (e.text === 'stampede') shot('herd', { bus: b.world, db: 0, delay: 0.35 }), shot('herd', { bus: b.world, db: 1, delay: 4.5, rate: 1.16 });
+        else for (let k = 0; k < 6; k++) note('glock', scaleNote(9 - k, 72), now() + 0.2 + 0.16 * k, 0.4, 0.3, b.ui, 0.5);
+        break;
+      case 'swat':
+        duck(6, 0.4);
+        shot('swat', { bus: b.world, db: 1, jitter: 0 });
+        shot('purr', { bus: b.world, db: 0, delay: 1.1 });
+        guySays('yay', gx, 1.2);
+        break;
+      case 'choo':
+        duck(5, 0.3);
+        guySays('eek', gx, 0.15);
         break;
       case 'letgo':
         M.creak(x, 0.35, 260);

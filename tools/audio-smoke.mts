@@ -65,7 +65,7 @@ const [silent, live, classic] = await Promise.all([
       W.go();
       W.band.start();
       for (let i = 0; i < 40; i++) W.band.frame(), await new Promise((r) => setTimeout(r, 25));
-      return { beat: W.band.beat, notes: W.notes.length, toggled: W.band.toggle(7) };
+      return { beat: W.band.beat, notes: W.notes.length, toggled: W.band.solo(7) };
     });
     return { errs, r };
   })(),
@@ -96,7 +96,7 @@ const [silent, live, classic] = await Promise.all([
       W.band.start();
       for (let i = 0; i < 90; i++) W.band.frame(), await new Promise((r) => requestAnimationFrame(r));
       const beat = W.band.beat;
-      const off = W.band.toggle(7), on = W.band.toggle(7);
+      const on = W.band.solo(7), off = W.band.solo(7);
       W.band.stop();
       return { ms: W.ms, birth, music, rest, worst, hushed, back, beat, notes: W.notes.length, off, on };
     });
@@ -115,12 +115,12 @@ const [silent, live, classic] = await Promise.all([
   })(),
 ]);
 check('no audio at all: nothing throws', !silent.errs.length, silent.errs[0]);
-check('no audio at all: the band still beats time', silent.r.beat > 0.5 && silent.r.notes > 0 && silent.r.toggled === false, JSON.stringify(silent.r));
+check('no audio at all: the band still beats time', silent.r.beat > 0.5 && silent.r.notes > 0 && silent.r.toggled === true, JSON.stringify(silent.r));
 check('before the first touch: silent and safe', !live.errs.length && !live.out.ctx, live.errs[0]);
 check('first touch is quick', live.r.ms < 40, `${live.r.ms.toFixed(0)} ms (birth sound ready after ${live.r.birth} ms, music ${live.r.music}, all ${live.r.rest})`);
 check('a frame is cheap', live.r.worst < 12, `worst ${live.r.worst.toFixed(1)} ms`);
 check('hush and back', live.r.hushed === 'suspended' && live.r.back === 'running', `${live.r.hushed}, ${live.r.back}`);
-check('band plays and toggles', live.r.beat > 1 && live.r.notes > 1 && !live.r.off && live.r.on, `beat ${live.r.beat.toFixed(2)}, ${live.r.notes} notes`);
+check('band plays, solos and stops soloing', live.r.beat > 1 && live.r.notes > 1 && !live.r.off && live.r.on, `beat ${live.r.beat.toFixed(2)}, ${live.r.notes} notes`);
 check('classic page still has sound', !classic.errs.length && classic.r.state === 'running' && classic.r.master > 0.5, JSON.stringify(classic.r) + (classic.errs[0] ?? ''));
 await browser.close();
 await server.close();

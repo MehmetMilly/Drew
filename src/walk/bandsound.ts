@@ -74,7 +74,19 @@ export class BandSound {
   private section = '';
   private sung: Sung[] = ['doo', 'ba', 'la', 'bop'];
 
-  constructor(players: Player[], private onNote: (id: number, strength: number, midi: number) => void, song = 0) {
+  /** who has the stage, and until which bar */
+  private star: { id: number; until: number } | null = null;
+  /** the song is over: what is still to come, in s after the last bar */
+  private end: { t: number; what: 'chord' | 'wrong' | 'bow' | 'over'; id: number }[] | null = null;
+  private last: number;
+
+  constructor(
+    players: Player[],
+    private onNote: (id: number, strength: number, midi: number) => void,
+    song = 0,
+    /** a solo has begun or ended; the song ends: a chord, one wrong note, a bow, silence */
+    private onShow: (what: 'solo' | 'chord' | 'wrong' | 'bow' | 'over', id: number | null) => void = () => {},
+  ) {
     this.song = BAND_SONGS[((song % BAND_SONGS.length) + BAND_SONGS.length) % BAND_SONGS.length];
     this.bars = bars(this.song);
     this.bpm = this.song.bpm;
@@ -89,6 +101,9 @@ export class BandSound {
       last: 72,
     }));
     this.cast();
+    // twice round, or thereabouts: 45 s to a minute and a half
+    const pass = (this.bars.length * this.song.bar * 30) / this.bpm;
+    this.last = this.bars.length * Math.max(1, Math.round(62 / pass));
   }
 
   private now(): number {
@@ -118,14 +133,15 @@ export class BandSound {
     return this.state === 'on' ? Math.max(0, ((this.now() - this.t0) * this.bpm) / 60) : 0;
   }
 
-  /** Tap a player: it falls silent, or comes back in on the next note. True if it now plays. */
-  toggle(id: number): boolean {
-    const p = this.band.find((q) => q.id === id);
-    if (!p) return false;
-    p.on = !p.on;
-    if (!p.on) this.due = this.due.filter((d) => d.id !== id);
+  /** Tap a player: eight bars of the tune are theirs, and everybody else keeps it down. Tap again: enough. */
+  solo(id: number): boolean {
+    if (this.state !== 'on' || this.end || !this.band.some((p) => p.id === id)) return false;
+    const at = Math.floor(this.step / (this.song.bar * 2));
+    const again = this.star?.id === id;
+    this.star = again ? null : { id, until: Math.min(this.last - 1, Math.ceil((at + 1) / 8) * 8 + 8) };
     this.cast();
-    return p.on;
+    this.onShow('solo', again ? null : id);
+    return !again;
   }
 
   frame() {
@@ -151,6 +167,11 @@ export class BandSound {
     }
     for (let guard = 0; next < now + LOOKAHEAD && guard < 32; guard++, next += s16) {
       const q = this.step % 4;
+      if (this.end) break;
+      if (this.step >= this.last * this.song.bar * 2) {
+        this.finale(next);
+        break;
+      }
       this.play(next + this.song.swing * s16 * (q === 2 ? 2 : q ? 1 : 0), s16);
       this.step++;
     }
@@ -161,12 +182,53 @@ export class BandSound {
       else this.due[k++] = d;
     }
     this.due.length = k;
+    while (this.end?.length && this.end[0].t <= now) {
+      const e = this.end.shift()!;
+      this.onShow(e.what, e.id);
+    }
+  }
+
+  /** Ta-daa. A silence. Somebody plays one more note, and it is the wrong one. */
+  private finale(t: number) {
+    const on = this.band;
+    const mass = 1 / (1 + 0.085 * Math.max(0, on.length - 1));
+    const b = this.bars[0];
+    const c: Step = { t, s16: 15 / this.bpm, st: 0, per: this.song.bar * 2, on8: true, ei: 0, b, chord: b.chords[0], next: b, key: this.song.key, waltz: this.song.bar === 6, bar: 0, sung: 0 };
+    on.forEach((p, i) => {
+      const oct = OCT[p.part][p.pitch > 0.45 ? 1 : 0];
+      if (p.part === 'drums') {
+        if (!this.desk) return;
+        const out = this.chan(p);
+        hit('kick', t, 0.9 * GAIN.drums * mass, out);
+        hit('cymb', t, 0.8 * GAIN.drums * mass, out);
+        // and a roll underneath, getting tired
+        for (let k = 0; k < 9; k++) hit(k % 2 ? 'tomL' : 'tomH', t + 0.08 + k * 0.09 + k * k * 0.004, (0.5 - k * 0.04) * GAIN.drums * mass, out);
+        return;
+      }
+      const m = snap(c.chord, 67 + 5 * (i % 3), i % 3) + c.key + oct;
+      this.sound(p, p.part === 'tuba' ? snap(c.chord, 40, 0) + c.key : m, t + i * 0.02, 1.25, GAIN[p.part] * mass, c, 'long');
+    });
+    const clown = on.filter((p) => p.part !== 'drums').sort((a, q) => hash(a.id + t) - hash(q.id + t))[0] ?? on[0];
+    const w = t + 2.15;
+    if (this.desk && clown) {
+      if (clown.part === 'drums') hit('cow', w, GAIN.drums, this.chan(clown));
+      else this.sound(clown, snap(c.chord, 66, 0) + c.key + 6 + OCT[clown.part][0], w, 0.75, GAIN[clown.part] * 1.15, c, 'fill');
+    }
+    this.due = this.due.filter((d) => d.t < w);
+    this.star = null;
+    this.end = [
+      { t, what: 'chord', id: -1 },
+      { t: w, what: 'wrong', id: clown?.id ?? -1 },
+      { t: w + 1.9, what: 'bow', id: -1 },
+      { t: w + 6.2, what: 'over', id: -1 },
+    ];
   }
 
   // ------------------------------------------------------------------ who plays what
 
   private cast() {
     const on = this.band.filter((p) => p.on);
+    const star = this.star && on.find((p) => p.id === this.star!.id);
     const drums = on.filter((p) => p.part === 'drums');
     const rest = on.filter((p) => p.part !== 'drums').sort((a, b) => LEADS.indexOf(a.part) - LEADS.indexOf(b.part) || b.pitch - a.pitch);
     const middle = this.section === 'B' || this.section === 'C';
@@ -176,10 +238,11 @@ export class BandSound {
       return;
     }
     drums.forEach((p, i) => ((p.role = (['beat', 'beat2', 'beat3'] as const)[i % 3]), (p.k = Math.floor(i / 3))));
+    if (star?.part === 'drums') star.role = 'tune';
     // the middle of the song belongs to somebody else, if there is somebody who can carry it
     const singers = rest.filter((p) => LEADS.indexOf(p.part) < 6);
     const list = singers.length ? singers : rest;
-    const lead = list[middle && list.length > 1 ? 1 : 0];
+    const lead = star && star.part !== 'drums' ? star : list[middle && list.length > 1 ? 1 : 0];
     lead.role = 'tune';
     lead.k = 0;
     const others = rest.filter((p) => p !== lead);
@@ -217,18 +280,23 @@ export class BandSound {
     const b = this.bars[n];
     if (st === 0) {
       // the last chorus of every third time round goes up a tone, as it must
+      if (this.star && at >= this.star.until) {
+        this.star = null;
+        this.cast();
+        this.onShow('solo', null);
+      }
       if (b.part !== this.section) (this.section = b.part), this.cast();
     }
     const key = this.song.key + (pass % 3 === 2 && n >= this.bars.length - 8 ? 2 : 0);
     const ctx: Step = { t, s16, st, per, on8: st % 2 === 0, ei: st >> 1, b, chord: b.chords[Math.min(b.chords.length - 1, st >> 1)], next: this.bars[(n + 1) % this.bars.length], key, waltz: this.song.bar === 6, bar: n, sung: 0 };
     const on = this.band.filter((p) => p.on);
-    const singer = on.find((p) => p.role === 'tune');
+    const singer = on.find((p) => p.role === 'tune' && p.part !== 'drums');
     const hum = b.tune.find((q) => q.at <= ctx.ei && q.at + q.len > ctx.ei);
     if (singer && hum) ctx.sung = hum.midi + key + OCT[singer.part][singer.pitch > 0.45 ? 1 : 0];
     const mass = 1 / (1 + 0.085 * Math.max(0, on.length - 1));
-    for (const p of on) this.member(p, ctx, on.length, mass);
+    for (const p of on) this.member(p, ctx, on.length, mass * (!this.star ? 1 : p.id === this.star.id ? 1.5 : 0.36));
     // the end of a verse with a gap in it: everybody shouts
-    const last = b.n === 7 && b.tune.length && b.tune[b.tune.length - 1].at + b.tune[b.tune.length - 1].len <= this.song.bar - 2;
+    const last = !this.star && b.n === 7 && b.tune.length && b.tune[b.tune.length - 1].at + b.tune[b.tune.length - 1].len <= this.song.bar - 2;
     if (last && on.length >= 4 && st === per - 4) for (const p of on.slice(0, 6)) this.shout(p, ctx, mass);
   }
 

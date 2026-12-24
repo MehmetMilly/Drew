@@ -32,6 +32,8 @@ export interface Deck {
 export class Land {
   spans: Span[] = [];
   decks: Deck[] = [];
+  /** some creatures stand on a surface of their own: the hill behind, a roof (home.ts) */
+  own = new Map<number, (x: number) => number>();
   private at = 0;
 
   /** The span holding x, or null over a pit. */
@@ -69,6 +71,8 @@ export class Land {
 
   /** What someone would stand on at x: ground or a back, whichever is higher. */
   floor(x: number, not = -9): number {
+    const own = this.own.size ? this.own.get(not) : undefined;
+    if (own) return own(x);
     return Math.min(this.y(x), this.deckY(x, not));
   }
 
@@ -79,6 +83,13 @@ export class Land {
   }
 
   hit(x: number, y: number, r: number, owner = -9): Hit | null {
+    const own = this.own.size ? this.own.get(owner) : undefined;
+    if (own) {
+      const m = (own(x + 6) - own(x - 6)) / 12;
+      const L = Math.sqrt(1 + m * m);
+      const depth = r - (own(x) - y) / L;
+      return depth > 0 ? { nx: m / L, ny: -1 / L, depth, fr: 1 } : null;
+    }
     if (this.decks.length) {
       const t = this.deckY(x, owner);
       if (y + r > t && y < t + DECK_CATCH) {

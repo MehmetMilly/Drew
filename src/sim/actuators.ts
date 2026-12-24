@@ -409,7 +409,7 @@ function startSwing(w: World, cr: Creature, l: Limb, dir: number) {
   let tx = hipX + restDx * 0.5 + dir * reach * 0.6;
   tx = Math.max(w.x0 + 6, Math.min(w.x1 - 6, tx));
   l.toX = tx;
-  l.toY = w.groundY(tx, P.y[l.root]) - 5;
+  l.toY = w.groundY(tx, P.y[l.root], cr.id) - 5;
   if (!isFinite(l.toY) || l.toY > P.y[l.root] + l.len * 1.3) l.toY = P.y[l.tip];
 }
 

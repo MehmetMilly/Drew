@@ -6,7 +6,7 @@ Written 2026-12-24 at the end of the first build. It describes where the game st
 
 Drew is a complete, playable browser game. Mehmet's friends are playing it from a shared link, on iPhones, Android phones and an Android tablet.
 
-- **Live:** https://drew-game.vercel.app. The Vercel project is drew-game, on Mehmet's Hobby account, linked locally through `.vercel/`. The OG share image works in WhatsApp.
+- **Live:** https://drew.skyzad.com. The Vercel project is drew-game, on Mehmet's Hobby account, linked locally through `.vercel/`. The OG share image works in WhatsApp.
 - **Mirror:** a public Claude artifact at https://claude.ai/artifact/MhRwYtjiPSWkQLEXiECbyC. It holds the same build, made with a relative base (`vite build --base=./`). It was the first way friends played, before Vercel.
 - **Repo:** https://github.com/MehmetMilly/Drew, branch main. Everything up to this handoff is pushed.
 - **Size:** about 18.6k lines of TypeScript, about 600 KB loaded in all, with no framework and no runtime dependencies. It works offline as a PWA.

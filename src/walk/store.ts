@@ -62,6 +62,10 @@ export interface SaveData {
   /** a crayon borrowed for a day: id, until (ms) */
   lent: { id: string; until: number } | null;
   duels: { won: number; lost: number };
+  /** things whose trick has been seen (knows.ts) */
+  tricks: string[];
+  /** big surprises seen so far (sim/big.ts): the next walk starts with the one after */
+  bigs: number;
   born: number;
   settings: { sound: number; music: number; buzz: boolean; calm: boolean };
 }
@@ -87,6 +91,8 @@ const fresh = (): SaveData => ({
   owned: [],
   lent: null,
   duels: { won: 0, lost: 0 },
+  tricks: [],
+  bigs: 0,
   born: 0,
   settings: { sound: 1, music: 0.8, buzz: true, calm: false },
 });

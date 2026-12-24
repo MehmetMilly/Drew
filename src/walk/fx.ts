@@ -23,7 +23,7 @@ interface Bit {
 }
 interface Word {
   text: string;
-  at: () => { x: number; y: number } | null;
+  at: () => Spot | null;
   x: number;
   y: number;
   age: number;
@@ -34,6 +34,19 @@ interface Word {
   tilt: number;
   wait: number;
   key: string;
+  /** 0 small talk, 1 Little Guy, 2 news; loud ones (knocks, bells) stand outside the queue */
+  prio: number;
+  loud: boolean;
+  /** where the mouth is, for the tail */
+  mx: number;
+  my: number;
+}
+/** Where a line stands, and the mouth it comes from. */
+export interface Spot {
+  x: number;
+  y: number;
+  mx?: number;
+  my?: number;
 }
 interface Splat {
   x: number;
@@ -53,6 +66,8 @@ interface Ring {
 }
 
 const MAX = 420;
+/** s a line may wait for another to finish before it is not worth saying */
+const PATIENCE = 1.7;
 
 export class Fx {
   bits: Bit[] = [];
@@ -107,13 +122,33 @@ export class Fx {
     this.rings.push({ x, y, r, age: 0, life, color });
   }
 
-  /** One word per speaker: a new one replaces what they were saying. */
-  say(key: string, text: string, at: () => { x: number; y: number } | null, o: { size?: number; life?: number; color?: string; edge?: string; wait?: number } = {}) {
+  /** One line at a time: what matters more cuts in, one more may wait its turn, the rest is lost.
+   *  A new line from the same speaker replaces the old one. */
+  say(key: string, text: string, at: () => Spot | null, o: { size?: number; life?: number; color?: string; edge?: string; wait?: number; prio?: number; loud?: boolean } = {}): boolean {
     const p = at();
-    if (!p) return;
+    if (!p) return false;
+    const prio = o.prio ?? 0,
+      loud = !!o.loud;
+    let wait = o.wait ?? 0;
+    // nobody interrupts themselves with something that matters less
+    const own = this.words.find((w) => w.key === key);
+    if (own && !loud && own.age < own.life * 0.7 && (own.prio > prio || (own.prio === prio && own.wait > 0))) return false;
     this.words = this.words.filter((w) => w.key !== key);
-    this.words.push({ key, text, at, x: p.x, y: p.y, age: 0, life: o.life ?? 1.1 + text.length * 0.035, size: o.size ?? 27, color: o.color ?? INK, edge: o.edge ?? '#FFFFFF', tilt: this.r(9) * 0.09, wait: o.wait ?? 0 });
+    if (!loud) {
+      const others = this.words.filter((w) => !w.loud);
+      if (others.some((w) => w.prio >= prio)) {
+        const left = Math.max(...others.map((w) => w.wait + w.life - w.age));
+        if (others.length > 1 || left - wait > PATIENCE) return false;
+        wait = Math.max(wait, left + 0.08);
+      } else this.words = this.words.filter((w) => w.loud);
+    }
+    this.words.push({ key, text, at, x: p.x, y: p.y, mx: p.mx ?? p.x, my: p.my ?? p.y, age: 0, life: o.life ?? 1.05 + text.length * 0.045, size: o.size ?? 27, color: o.color ?? INK, edge: o.edge ?? '#FFFFFF', tilt: this.r(9) * 0.07, wait, prio, loud });
     if (this.words.length > 6) this.words.shift();
+    return true;
+  }
+  /** Nobody is saying anything, or about to. */
+  get quiet() {
+    return !this.words.some((w) => !w.loud);
   }
 
   step(dt: number) {
@@ -133,7 +168,12 @@ export class Fx {
       }
       w.age += dt;
       const p = w.at();
-      if (p) (w.x += (p.x - w.x) * Math.min(1, dt * 14)), (w.y += (p.y - w.y) * Math.min(1, dt * 14));
+      if (!p) continue;
+      const k = Math.min(1, dt * 11);
+      w.x += (p.x - w.x) * k;
+      w.y += (p.y - w.y) * k;
+      w.mx = p.mx ?? p.x;
+      w.my = p.my ?? p.y;
     }
     this.words = this.words.filter((w) => w.age < w.life);
     for (const s of this.splats) s.age += dt;
@@ -222,7 +262,7 @@ export class Fx {
     g.globalAlpha = 1;
   }
 
-  drawWords(g: Ctx, x0 = -Infinity, x1 = Infinity) {
+  drawWords(g: Ctx, x0 = -Infinity, x1 = Infinity, y0 = -Infinity) {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
@@ -234,7 +274,32 @@ export class Fx {
       g.save();
       g.font = `${w.size}px "Gochi Hand", cursive`;
       const half = g.measureText(w.text).width / 2 + 8;
-      g.translate(Math.max(x0 + half, Math.min(x1 - half, w.x)), w.y - 10 * out);
+      const cx = Math.max(x0 + half, Math.min(x1 - half, w.x)),
+        cy = Math.max(y0 + w.size * 0.6, w.y) - 10 * out;
+      // a short tail towards whoever says it
+      const dx = w.mx - cx,
+        dy = w.my - (cy + w.size * 0.5),
+        d = Math.hypot(dx, dy);
+      if (!w.loud && d > w.size * 0.7 && dy > 0) {
+        const len = Math.min(d - w.size * 0.45, w.size * 0.85) * Math.min(1, u / 0.2);
+        const sx = cx + Math.max(-half * 0.6, Math.min(half * 0.6, dx * 0.6)),
+          sy = cy + w.size * 0.62;
+        const ex = w.mx - sx,
+          ey = w.my - sy,
+          e = Math.hypot(ex, ey) || 1;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(sx, sy);
+        g.quadraticCurveTo(sx + (ex / e) * len * 0.3 + 5, sy + (ey / e) * len * 0.6, sx + (ex / e) * len, sy + (ey / e) * len);
+        g.globalAlpha = 1 - out;
+        g.strokeStyle = w.edge;
+        g.lineWidth = 9;
+        g.stroke();
+        g.strokeStyle = w.color;
+        g.lineWidth = 3.4;
+        g.stroke();
+      }
+      g.translate(cx, cy);
       g.rotate(w.tilt + Math.sin(u * 5) * 0.015);
       g.scale(pop, pop);
       g.globalAlpha = 1 - out;

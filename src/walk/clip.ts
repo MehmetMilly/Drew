@@ -16,7 +16,8 @@ interface Sound {
   l: Float32Array;
   r: Float32Array;
 }
-export type Segment = [from: number, to: number];
+/** a stretch of the recording, and how much faster than life it is shown */
+export type Segment = [from: number, to: number, speed?: number];
 
 const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor {
   constructor() { super(); this.n = 0; this.l = new Float32Array(4096); this.r = new Float32Array(4096); this.f = 0; }
@@ -47,6 +48,7 @@ export class Recorder {
   private tapping = false;
   private lag = 0; // capture clock minus audio clock
   private asked = 0;
+  private pen = false;
   running = false;
   /** drawn over every frame, in 720 × 1280 units */
   over: (g: CanvasRenderingContext2D) => void = () => {};
@@ -159,11 +161,14 @@ export class Recorder {
   }
 
   /** Called after each painted frame. */
-  frame() {
+  frame(drawing = false) {
     if (!this.running || !this.enc || this.enc.state !== 'configured') return;
     const t = this.now;
     if (t < this.due || this.enc.encodeQueueSize > CLIP.queue) return;
-    this.due = Math.max(this.due + 1 / CLIP.fps, t - 0.5 / CLIP.fps);
+    // the pen is shown sped up later: a few frames of it are plenty, and it starts on a whole one
+    if (drawing !== this.pen) (this.pen = drawing), (this.n = 0);
+    const every = 1 / (drawing ? CLIP.penFps : CLIP.fps);
+    this.due = Math.max(this.due + every, t - 0.5 * every);
     const c = audioCtx();
     if (c && c.state === 'running') {
       const lag = t - c.currentTime;
@@ -243,10 +248,10 @@ export class Recorder {
         firstTimestampBehavior: 'offset',
       });
       let at = 0;
-      const heard: { from: number; to: number; at: number }[] = [];
-      const put = (list: Chunk[], pad = 1 / CLIP.fps) => {
+      const heard: { from: number; to: number; at: number; speed: number }[] = [];
+      const put = (list: Chunk[], speed = 1, pad = 1 / CLIP.fps) => {
         list.forEach((c, i) => {
-          const dur = (list[i + 1]?.t ?? c.t + pad) - c.t;
+          const dur = (list[i + 1] ? list[i + 1].t - c.t : pad * speed) / speed;
           mux.addVideoChunkRaw(c.data, c.key ? 'key' : 'delta', Math.round(at * 1e6), Math.round(dur * 1e6), at ? undefined : this.meta);
           at += dur;
         });
@@ -254,7 +259,7 @@ export class Recorder {
       const cardAt = all.findIndex((c) => c.t >= from - 1e-3);
       const real = all.slice(0, cardAt);
       let end = 0;
-      for (const [a, b] of join(parts)) {
+      for (const [a, b, speed = 1] of join(parts)) {
         let i = real.findIndex((c) => c.t > a);
         if (i < 0) continue;
         while (i > 0 && !real[i].key) i--;
@@ -263,14 +268,14 @@ export class Recorder {
         while (j < real.length && real[j].t <= b && (j === i || real[j].t - real[j - 1].t < 0.6)) j++;
         if (j - i < 3) continue;
         const start = at;
-        put(real.slice(i, j));
-        heard.push({ from: real[i].t, to: real[i].t + (at - start), at: start });
-        end = real[i].t + (at - start);
+        put(real.slice(i, j), speed);
+        heard.push({ from: real[i].t, to: real[i].t + (at - start) * speed, at: start, speed });
+        end = real[i].t + (at - start) * speed;
       }
       if (!heard.length) return null;
       const start = at;
       put(all.slice(cardAt));
-      heard.push({ from: end, to: end + (at - start), at: start }); // the sound carries on under the card
+      heard.push({ from: end, to: end + (at - start), at: start, speed: 1 }); // the sound carries on under the card
       if (audio) await this.mixdown(mux, audio, rate, heard, at);
       mux.finalize();
       return new Blob([target.buffer], { type: 'video/mp4' });
@@ -283,18 +288,20 @@ export class Recorder {
     }
   }
 
-  private async mixdown(mux: Muxer<ArrayBufferTarget>, config: AudioEncoderConfig, rate: number, heard: { from: number; to: number; at: number }[], total: number) {
+  private async mixdown(mux: Muxer<ArrayBufferTarget>, config: AudioEncoderConfig, rate: number, heard: { from: number; to: number; at: number; speed: number }[], total: number) {
     const N = Math.ceil(total * rate);
     const L = new Float32Array(N),
       R = new Float32Array(N);
     const fade = Math.round(0.03 * rate);
     heard.forEach((h, q) => {
-      const n = Math.round((h.to - h.from) * rate),
+      const n = Math.round(((h.to - h.from) / h.speed) * rate),
         o = Math.round(h.at * rate);
       for (const p of this.pcm) {
-        const s = Math.round((p.t - h.from) * rate);
-        for (let i = Math.max(0, -s); i < p.l.length && s + i < n; i++) {
-          const k = s + i;
+        const s = Math.round(((p.t - h.from) / h.speed) * rate);
+        const m = Math.floor(p.l.length / h.speed);
+        for (let q0 = Math.max(0, -s); q0 < m && s + q0 < n; q0++) {
+          const k = s + q0,
+            i = Math.floor(q0 * h.speed);
           if (o + k >= N) break;
           // the last two pieces run on into each other; every other join is faded
           const v = Math.min(1, q && q < heard.length - 1 ? k / fade : q ? 1 : k / fade, q < heard.length - 2 ? (n - k) / fade : 1);
@@ -368,10 +375,10 @@ async function soundConfig(rate: number): Promise<AudioEncoderConfig | null> {
 /** Pieces in order; those that touch become one. */
 function join(parts: Segment[]): Segment[] {
   const out: Segment[] = [];
-  for (const [a, b] of parts.filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0])) {
+  for (const [a, b, s = 1] of parts.filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0])) {
     const l = out[out.length - 1];
-    if (l && a < l[1] + 0.8) l[1] = Math.max(l[1], b);
-    else out.push([Math.max(0, a), b]);
+    if (l && a < l[1] + 0.8 && (l[2] ?? 1) === s) l[1] = Math.max(l[1], b);
+    else out.push([Math.max(0, a, l ? l[1] : 0), b, s]);
   }
   return out;
 }

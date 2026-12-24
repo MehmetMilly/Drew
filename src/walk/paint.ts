@@ -9,11 +9,12 @@ import { crayon, mix } from '../render/crayons';
 import type { Mood } from '../render/face';
 import { boilFrame } from '../render/boil';
 import { strokeWidths, type WetStroke } from '../game/ink';
-import { drawActors, drawBlank, drawEraser, drawNibblers, drawPlane } from './actors';
+import { drawActors, drawBlank, drawEraser, drawNibblers, drawPlane, leanIn } from './actors';
 import { drawFar, drawWeather, placeAt, type View } from './scenery';
 import { drawGround, drawRoad } from './ground';
 import { GuyPainter, type GuyAct } from './guy';
 import { Fx } from './fx';
+import { drawBigFront, drawBigRoad, drawBigSky, eraserBusy } from './big';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -47,6 +48,8 @@ export class WalkPainter {
   /** where the Eraser is scrubbing, while it is on screen */
   rub: { x: number; y: number } | null = null;
   guyAct: GuyAct = 'none';
+  /** when the Eraser put its face round the edge of the screen for the first time */
+  peekAt = -99;
 
   constructor(public w: World) {
     this.creatures = new CreaturePainter(w);
@@ -60,9 +63,11 @@ export class WalkPainter {
     this.plates = [];
     this.planes = [];
     this.rub = null;
+    this.peekAt = -99;
   }
 
-  draw(g: Ctx, v: View, o: { alpha: number; t: number; dt: number; base: number; wet: WetStroke[]; wetDry: number; color: number; overlay?: (g: Ctx) => void; back?: (g: Ctx) => void; mood?: (cr: Creature) => Mood | null }) {
+  /** `sky`: world px at the top that belong to the page (metres, buttons) */
+  draw(g: Ctx, v: View, o: { sky?: number; far?: (g: Ctx) => void; behind?: (cr: Creature) => boolean; star?: number; after?: (g: Ctx, cr: Creature) => void; alpha: number; t: number; dt: number; base: number; wet: WetStroke[]; wetDry: number; color: number; overlay?: (g: Ctx) => void; back?: (g: Ctx) => void; mood?: (cr: Creature) => Mood | null }) {
     const w = this.w,
       R = w.walk as WalkRun;
     const frame = boilFrame(o.t);
@@ -75,27 +80,36 @@ export class WalkPainter {
     g.setTransform(v.k, 0, 0, v.k, 0, 0);
     drawWeather(g, v, o.t, place);
     g.setTransform(v.k, 0, 0, v.k, -v.x * v.k, -v.y * v.k);
+    drawBigSky(g, w, v, o.t, o.base);
+    const seen = (cr: Creature) => {
+      const i = cr.ids[0];
+      return w.P.x[i] > v.x - 500 && w.P.x[i] < v.x + v.w + 500;
+    };
+    const live = w.creatures.filter((cr) => cr.alive && seen(cr));
+    const feel = (cr: Creature) => ({ alpha: o.alpha, realT: o.t, dt: o.dt, frame, rest: o.mood?.(cr) ?? strolling(cr) });
+    // the hill behind, and whoever lives on it
+    if (o.far) {
+      o.far(g);
+      const back = live.filter((cr) => o.behind?.(cr));
+      for (const cr of back) live.splice(live.indexOf(cr), 1), this.shadow(g, cr, o.alpha);
+      for (const cr of back) this.creatures.draw(g, cr, feel(cr)), o.after?.(g, cr);
+    }
     drawGround(g, w, v, o.t, frame);
     this.fx.drawSplats(g);
     drawRoad(g, w, R, v, o.t, frame);
     this.wind(g, v, o.t);
     for (const p of this.planes) drawPlane(g, p.x, p.y, o.t);
 
+    drawBigRoad(g, w, v, o.t);
     o.back?.(g);
-    const feel = (cr: Creature) => ({ alpha: o.alpha, realT: o.t, dt: o.dt, frame, rest: o.mood?.(cr) ?? strolling(cr) });
     const guy = w.guy;
     const eye = this.guy.head.x || !guy ? this.guy.head : { x: 0, y: 0 };
-    const seen = (cr: Creature) => {
-      const i = cr.ids[0];
-      return w.P.x[i] > v.x - 500 && w.P.x[i] < v.x + v.w + 500;
-    };
-    const live = w.creatures.filter((cr) => cr.alive && seen(cr));
     // those lying down first, the one carrying him last
-    const order = (cr: Creature) => (cr.bridge ? 0 : guy && cr.id === guy.ride ? 2 : 1);
+    const order = (cr: Creature) => (cr.bridge ? 0 : guy && cr.id === guy.ride ? 2 : cr.id === o.star ? 1.5 : 1);
     live.sort((a, b) => order(a) - order(b) || a.id - b.id);
     this.fx.draw(g, true);
     for (const cr of live) this.shadow(g, cr, o.alpha);
-    for (const cr of live) if (!cr.bridge && order(cr) < 2) this.creatures.draw(g, cr, feel(cr));
+    for (const cr of live) if (!cr.bridge && order(cr) < 2) this.creatures.draw(g, cr, feel(cr)), o.after?.(g, cr);
     for (const cr of live) if (cr.bridge) this.creatures.draw(g, cr, feel(cr));
     drawActors(g, w, R, v, { alpha: o.alpha, t: o.t, frame, eye });
     for (const cr of live) if (order(cr) === 2) this.creatures.draw(g, cr, feel(cr));
@@ -105,13 +119,14 @@ export class WalkPainter {
 
     if (!w.home && !w.duel) {
       drawBlank(g, w, R, v, o.t);
-      this.rub = drawEraser(g, R, v, o.t, eye, o.base);
+      this.rub = eraserBusy(w) ? null : (drawEraser(g, R, v, o.t, eye, o.base) ?? leanIn(g, R, v, o.t, o.t - this.peekAt, eye, o.base));
+      drawBigFront(g, w, v, o.t, o.base);
     }
     if (w.duel) drawNibblers(g, w.duel, o.t, w.t, w.walk!.genY);
     o.overlay?.(g);
     this.wetInk(g, o.wet, o.wetDry, o.color, o.t);
     this.drawPlates(g, v, o.alpha, o.t);
-    this.fx.drawWords(g, v.x + 8, v.x + v.w - 8);
+    this.fx.drawWords(g, v.x + 8, v.x + v.w - 8, v.y + (o.sky ?? 0));
   }
 
   private windAt(x: number): number {

@@ -128,7 +128,7 @@ export function hit(name: string, t: number, gain: number, dest: AudioNode, rate
 
 // one-shot pools live in the fx sprites
 const pools = new Map<string, { sprite: string; s: Slice[]; last: number }>();
-for (const sprite of ['fx0', 'fx1', 'wild'])
+for (const sprite of ['fx0', 'fx1', 'fx2', 'wild'])
   for (const s of MAP[sprite].s) {
     const p = pools.get(s.name!) ?? { sprite, s: [], last: -1 };
     p.s.push(s);

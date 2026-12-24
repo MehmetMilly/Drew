@@ -11,7 +11,7 @@ const INK = '#17171B';
 const SCARF = '#F2C230';
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export type GuyAct = 'none' | 'wave' | 'cheer' | 'point' | 'think';
+export type GuyAct = 'none' | 'wave' | 'cheer' | 'point' | 'think' | 'sleep' | 'flail';
 
 export class GuyPainter {
   /** the scarf's tail: points that lag behind his neck */
@@ -23,6 +23,8 @@ export class GuyPainter {
   /** where he was drawn last (his head), for speech and the camera */
   head = { x: 0, y: 0 };
   scale = 1.5;
+  /** his own best, snatched off the road: he waves it for the rest of the walk */
+  flag = false;
 
   say(dur = 0.6) {
     this.talkT = dur;
@@ -81,10 +83,16 @@ export class GuyPainter {
         }
       }
       // arms
-      const up = guy.mood === 'cower' ? 'head' : leaping || guy.mood === 'flail' || o.act === 'cheer' ? 'up' : guy.mood === 'happy' ? 'up' : o.act ?? 'none';
+      const flagArm = this.flag && guy.mood !== 'cower' ? -dir : 0;
+      const up = guy.mood === 'cower' ? 'head' : leaping || guy.mood === 'flail' || o.act === 'cheer' || o.act === 'flail' ? 'up' : guy.mood === 'happy' ? 'up' : o.act ?? 'none';
       for (const s of [-1, 1]) {
         g.moveTo(cx, cy + 2);
         const wob = Math.sin(o.t * 15 + s) * 4;
+        if (s === flagArm) {
+          g.lineTo(cx + s * 11, cy - 6);
+          g.lineTo(cx + s * 15 + Math.sin(o.t * 5) * 4, cy - 17);
+          continue;
+        }
         if (up === 'head') g.lineTo(cx + s * 11, cy - 6), g.lineTo(hx + s * 6, hy - 11);
         else if (up === 'up') g.lineTo(cx + s * 12, cy - 9 + wob * 0.4), g.lineTo(cx + s * 16 + wob * 0.4, cy - 23 + wob);
         else if (up === 'wave' && s === dir) g.lineTo(cx + s * 12, cy - 7), g.lineTo(cx + s * 13 + Math.sin(o.t * 11) * 6, cy - 22);
@@ -104,6 +112,36 @@ export class GuyPainter {
     g.strokeStyle = INK;
     g.lineWidth = 4.6;
     limbs();
+
+    if (this.flag && guy.mood !== 'cower') {
+      const s = -dir,
+        px = cx + s * 15 + Math.sin(o.t * 5) * 4,
+        py = cy - 17,
+        lean = Math.sin(o.t * 5) * 0.16 + s * 0.16;
+      g.save();
+      g.translate(px, py);
+      g.rotate(lean);
+      g.strokeStyle = '#fff';
+      g.lineWidth = 7;
+      g.beginPath();
+      g.moveTo(0, 8);
+      g.lineTo(0, -52);
+      g.stroke();
+      g.strokeStyle = INK;
+      g.lineWidth = 3.4;
+      g.stroke();
+      g.beginPath();
+      g.moveTo(0, -52);
+      for (let k = 1; k <= 6; k++) g.lineTo(s * k * 6, -52 + Math.sin(o.t * 9 - k) * 1.2 * k * 0.6);
+      for (let k = 6; k >= 0; k--) g.lineTo(s * k * 6, -30 + Math.sin(o.t * 9 - k) * 1.2 * k * 0.6);
+      g.closePath();
+      g.fillStyle = SCARF;
+      g.lineWidth = 3;
+      g.fill();
+      g.stroke();
+      g.restore();
+      g.strokeStyle = INK;
+    }
 
     // the scarf's tail streams behind him
     const n = 6,
@@ -152,13 +190,34 @@ export class GuyPainter {
     }
     g.fill();
     this.face(g, guy, hx, hy, o, leaping, w);
+    if (o.act === 'sleep') this.nap(g, hx, hy, o.t);
     g.restore();
   }
 
-  private face(g: Ctx, guy: Guy, hx: number, hy: number, o: { t: number; dt: number }, leaping: boolean, w: World) {
+  /** Fast asleep, on whatever this is. */
+  private nap(g: Ctx, hx: number, hy: number, t: number) {
+    g.font = '24px "Gochi Hand", cursive';
+    g.textAlign = 'center';
+    g.lineJoin = 'round';
+    for (let k = 0; k < 3; k++) {
+      const u = (t * 0.45 + k / 3) % 1;
+      g.globalAlpha = Math.sin(u * Math.PI);
+      g.strokeStyle = '#fff';
+      g.lineWidth = 6;
+      const x = hx + 14 + u * 26 + Math.sin(u * 7) * 5,
+        y = hy - 10 - u * 46;
+      g.strokeText('z', x, y);
+      g.fillStyle = INK;
+      g.fillText('z', x, y);
+    }
+    g.globalAlpha = 1;
+  }
+
+  private face(g: Ctx, guy: Guy, hx: number, hy: number, o: { t: number; dt: number; act?: GuyAct }, leaping: boolean, w: World) {
     const lx = Math.max(-1, Math.min(1, (guy.lookX - hx) / 90)),
       ly = Math.max(-1, Math.min(1, (guy.lookY - hy) / 90));
-    const scared = guy.mood === 'cower' || guy.mood === 'flail' || guy.mood === 'startle';
+    const scared = guy.mood === 'cower' || guy.mood === 'flail' || guy.mood === 'startle' || o.act === 'flail';
+    if (o.act === 'sleep' && !scared) this.lid = 1, (this.blinkAt = 0.05);
     this.blinkAt -= o.dt;
     if (this.blinkAt < 0) this.blinkAt = 1.6 + ((Math.sin(o.t * 77.7) + 1) / 2) * 2.8;
     this.lid += ((this.blinkAt < 0.11 && !scared ? 1 : 0) - this.lid) * 0.6;

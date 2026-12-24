@@ -112,7 +112,7 @@ await back();
 await p.waitForTimeout(80);
 check('back again: carry on', (await js(`drew.game.paused`)) === false && (await js('drew.mode')) === 'walk');
 const dare = await js<string>(`(async () => { const { strangers } = await import('/src/walk/strangers.ts'); const { dareText } = await import('/src/walk/dares.ts'); return dareText({ ...strangers()[3], id: 'x' }); })()`);
-await js(`(__emit('appUrlOpen', { url: 'https://drew-game.vercel.app/#d=${dare}' }), 1)`);
+await js(`(__emit('appUrlOpen', { url: 'https://drew.skyzad.com/#d=${dare}' }), 1)`);
 await p.waitForTimeout(1200);
 check('a dare tapped in a chat opens the ring', (await js('drew.mode')) === 'duel', await js('drew.mode'));
 await back();

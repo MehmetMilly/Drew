@@ -13,7 +13,7 @@ export const houseLevel = (metres: number) => META.house.filter((m) => metres >=
 export const HOUSE_NAMES = ['a box', 'a cottage', 'a cottage with a chimney', 'a house with an upstairs', 'a house with a tower', 'a palace. sort of'];
 
 /** A hand-drawn shape: white paper edge, wash inside, a wobbling ink line. */
-function shape(g: Ctx, pts: P2[], fill: string | null, frame: number, key: number, o: { lw?: number; open?: boolean; edge?: boolean; curve?: boolean } = {}) {
+export function shape(g: Ctx, pts: P2[], fill: string | null, frame: number, key: number, o: { lw?: number; open?: boolean; edge?: boolean; curve?: boolean } = {}) {
   const path = new Path2D();
   const n = pts.length;
   let s = 0;
@@ -202,6 +202,88 @@ export function drawLetterbox(g: Ctx, x: number, y: number, post: boolean, t: nu
     g.stroke();
   }
   g.restore();
+}
+
+/** The hill behind the house, with grass along its back. */
+export function drawHill(g: Ctx, x0: number, x1: number, bottom: number, y: (x: number) => number, near: string, dark: string, t: number) {
+  const a = Math.floor(x0 / 12) * 12;
+  const path = new Path2D();
+  path.moveTo(a, bottom);
+  for (let x = a; x <= x1 + 12; x += 12) path.lineTo(x, y(x));
+  path.lineTo(x1 + 12, bottom);
+  path.closePath();
+  const fill = mix(near, dark, 0.13);
+  g.fillStyle = fill;
+  g.fill(path);
+  // pigment gathers along the edge, as in the hills further off
+  g.save();
+  g.clip(path);
+  g.strokeStyle = mix(near, dark, 0.34);
+  for (const [w, o] of [[46, 0.12], [20, 0.2], [7, 0.5]] as const) (g.lineWidth = w), (g.globalAlpha = o), g.stroke(path);
+  g.restore();
+  g.strokeStyle = mix(near, dark, 0.45);
+  g.lineCap = 'round';
+  g.lineWidth = 2.6;
+  g.beginPath();
+  for (let k = Math.ceil(x0 / 23); k * 23 < x1; k++) {
+    const h = Math.sin(k * 12.9898) * 43758.5453;
+    const r = h - Math.floor(h);
+    if (r < 0.45) continue;
+    const x = k * 23 + r * 12;
+    const lean = Math.sin(t * 1.5 + x * 0.013) * 2.4;
+    for (const d of [-4, 0, 4]) g.moveTo(x + d, y(x) + 3), g.quadraticCurveTo(x + d, y(x) - 5, x + d * 1.7 + lean, y(x) - 7 - 8 * r);
+  }
+  g.stroke();
+}
+
+/** The washing line: two sticks, a sock, his other scarf, and whoever is drying. */
+export function drawWashing(g: Ctx, x0: number, x1: number, at: (x: number) => number, foot: (x: number) => number, pins: { x: number; y: number }[], t: number, frame: number) {
+  for (const x of [x0, x1]) shape(g, [[x + (x === x0 ? 5 : -5), foot(x) + 8], [x, at(x) - 12]], null, frame, 300 + (x === x0 ? 0 : 5), { open: true, lw: 7 });
+  const pts: P2[] = [];
+  const path = new Path2D();
+  const all = [{ x: x0, y: at(x0) }, ...pins.slice().sort((a, b) => a.x - b.x), { x: x1, y: at(x1) }];
+  all.forEach((q, k) => {
+    pts.push([q.x, q.y]);
+    if (!k) return path.moveTo(q.x, q.y);
+    const p = all[k - 1];
+    path.quadraticCurveTo((p.x + q.x) / 2, (p.y + q.y) / 2 + (pins.length ? 3 : 24), q.x, q.y);
+  });
+  g.lineCap = g.lineJoin = 'round';
+  g.strokeStyle = '#FFFFFF';
+  g.lineWidth = 7;
+  g.stroke(path);
+  g.strokeStyle = INK;
+  g.lineWidth = 3;
+  g.stroke(path);
+  const blow = Math.sin(t * 1.3) * 0.12 + Math.sin(t * 2.9) * 0.05;
+  const hang = (x: number, f: () => void) => {
+    if (pins.some((p) => Math.abs(p.x - x) < 26)) return;
+    g.save();
+    g.translate(x, at(x) + (pins.length ? 0 : 6));
+    g.rotate(blow + Math.sin(t * 1.7 + x) * 0.05);
+    f();
+    peg(g, 0, 0);
+    g.restore();
+  };
+  hang(x0 + 26, () => {
+    // one sock. there was never another
+    shape(g, [[-7, 0], [8, 0], [9, 26], [22, 33], [20, 42], [2, 42], [-7, 32]], '#FFFDF6', frame, 320, { lw: 3.6 });
+    shape(g, [[-7, 8], [8, 8]], null, frame, 324, { open: true, lw: 3, edge: false });
+  });
+  hang(x1 - 26, () => shape(g, [[-9, 0], [9, 0], [13, 24], [8, 46], [-1, 44], [-7, 50], [-12, 26]], YELLOW, frame, 330, { lw: 3.6 }));
+}
+
+/** A clothes peg at (x, y). */
+export function peg(g: Ctx, x: number, y: number) {
+  g.lineCap = 'round';
+  for (const [c, w] of [['#FFFFFF', 13], [INK, 9], ['#E6C598', 4]] as const) {
+    g.strokeStyle = c;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(x, y - 9);
+    g.lineTo(x, y + 9);
+    g.stroke();
+  }
 }
 
 /** Bunting and lamps over the band. */

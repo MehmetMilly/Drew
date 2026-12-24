@@ -43,7 +43,7 @@ In AdMob, mark the app as directed to children. The code asks for child-directed
 
 ## 4. Links that open the app
 
-Dares are links to `https://drew-game.vercel.app/`. That site must serve the new game first (dares are answered in the browser by people without the app). For links to open the app directly, publish `/.well-known/assetlinks.json` there with the SHA-256 of the **Play App Signing** key (Console → App integrity):
+Dares are links to `https://drew.skyzad.com/`. That site must serve the new game first (dares are answered in the browser by people without the app). For links to open the app directly, publish `/.well-known/assetlinks.json` there with the SHA-256 of the **Play App Signing** key (Console → App integrity):
 
 ```json
 [{ "relation": ["delegate_permission/common.handle_all_urls"],

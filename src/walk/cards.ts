@@ -4,7 +4,8 @@ import { button, el, icon, m, type Sheets } from './dom';
 import { endsRow } from './box';
 import { portrait } from './portrait';
 import type { Drawn, RunEnd } from './game';
-import { ending, verdict } from './says';
+import { verdict } from './says';
+import { SHOTS } from '../tuning';
 import { forgetAll, inkOf, keep, save, type Doodle } from './store';
 import { aThing } from './things';
 import type { Mood } from '../render/face';
@@ -24,7 +25,13 @@ export function countUp(e: HTMLElement, to: number, ms = 550, unit = ' m') {
 export interface OverActions {
   again(): void;
   home(): void;
-  clip: (() => void) | null;
+  /** show somebody */
+  send: (() => void) | null;
+  /** how it ended, and what he nearly managed */
+  why: string;
+  near: string;
+  /** the last seconds, to look at again */
+  film: HTMLCanvasElement[];
   wind: { label: string; go(): void } | null;
   /** he moves in at Home, or not */
   toggle(d: Drawn, stay: boolean): void;
@@ -35,7 +42,9 @@ export interface OverActions {
 export function overCard(S: Sheets, r: RunEnd, staying: Set<number>, won: string[], stubsWas: number, a: OverActions) {
   const big = el('div', 'far');
   const s = save();
-  const top = el('div', 'overtop', [big, el('div', 'why', ending(r.cause, Math.random()))]);
+  const said = el('div', 'said', [big, el('div', 'why', a.why)]);
+  if (a.near) said.append(el('div', 'near', a.near));
+  const top = el('div', 'overtop', a.film.length > 4 ? [photo(a.film), said] : [said]);
   const best = el('div', 'was', r.best ? '' : `best ${m(s.best)} m`);
   const kids: Node[] = [top, best];
   if (r.best && r.metres > 0) kids.push(el('div', 'stampbest', 'NEW BEST'));
@@ -82,7 +91,7 @@ export function overCard(S: Sheets, r: RunEnd, staying: Set<number>, won: string
   const go = el('div', 'row');
   go.append(button({ icon: 'home', cls: 'btn round', aria: 'Home', tap: a.home }));
   go.append(button({ icon: 'again', label: 'again', cls: 'btn main', tap: a.again }));
-  if (a.clip) go.append(button({ icon: 'clip', cls: 'btn round', aria: 'Share the clip', tap: a.clip }));
+  if (a.send) go.append(button({ icon: 'share', label: 'show', cls: 'btn plain', aria: 'Show somebody', tap: a.send }));
   kids.push(go);
   const sheet = S.show(kids, { cls: 'over', stay: true });
   if (a.wind) {
@@ -91,6 +100,41 @@ export function overCard(S: Sheets, r: RunEnd, staying: Set<number>, won: string
   }
   countUp(big, r.metres);
   return sheet;
+}
+
+/** The last seconds again and again, taped to the card like a photograph. */
+function photo(film: HTMLCanvasElement[]): HTMLElement {
+  const c = el('canvas', '');
+  c.width = film[0].width;
+  c.height = film[0].height;
+  const g = c.getContext('2d')!;
+  const box = el('div', 'photo', [c]);
+  const hold = 9; // frames it rests on the last picture
+  const t0 = performance.now();
+  let shown = -1;
+  const step = (t: number) => {
+    if (shown >= 0 && !box.isConnected) return;
+    const k = Math.min(film.length - 1, Math.floor(((t - t0) / 1000) * SHOTS.fps) % (film.length + hold));
+    if (k !== shown) g.drawImage(film[(shown = Math.max(0, k))], 0, 0);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  return box;
+}
+
+/** The comic strip of the walk, over everything. */
+export function stripCard(root: HTMLElement, pic: HTMLCanvasElement, a: { share(): void; film: (() => void) | null }) {
+  const box = el('div', 'cinema strip');
+  const close = () => {
+    box.classList.remove('in');
+    setTimeout(() => box.remove(), 220);
+  };
+  const row = el('div', 'row', [button({ icon: 'close', cls: 'btn round', aria: 'Close', tap: close }), button({ icon: 'share', label: 'send', cls: 'btn main', tap: a.share })]);
+  if (a.film) row.append(button({ icon: 'clip', label: 'film', cls: 'btn plain', aria: 'See the film', tap: () => (close(), a.film!()) }));
+  box.append(el('div', 'screen', [pic]), row);
+  (root.querySelector('#ui') ?? root).append(box);
+  void box.offsetWidth;
+  box.classList.add('in');
 }
 
 export const bigCrayon = (fill: string, deep: string) => {
@@ -190,7 +234,7 @@ export function clipCard(root: HTMLElement, file: File, a: { share(): void }) {
     box.classList.remove('in');
     setTimeout(() => box.remove(), 220);
   };
-  box.append(el('div', 'screen', [v]), el('div', 'row', [button({ icon: 'close', cls: 'btn round', aria: 'Close', tap: close }), button({ icon: 'share', label: 'share', cls: 'btn main', tap: a.share })]));
+  box.append(el('div', 'screen', [v]), el('div', 'row', [button({ icon: 'close', cls: 'btn round', aria: 'Close', tap: close }), button({ icon: 'share', label: 'send', cls: 'btn main', tap: a.share })]));
   v.onclick = () => (v.muted = !v.muted);
   (root.querySelector('#ui') ?? root).append(box);
   void box.offsetWidth;
@@ -199,7 +243,7 @@ export function clipCard(root: HTMLElement, file: File, a: { share(): void }) {
 }
 
 /** How a dare went. */
-export function foughtCard(S: Sheets, o: { won: boolean; mine: Drawn; foe: { name: string; strokes: { x: number; y: number }[][]; color: number }; bonks: number; movesIn: boolean }, a: { again(): void; home(): void; send(): void; clip: (() => void) | null }) {
+export function foughtCard(S: Sheets, o: { won: boolean; mine: Drawn; foe: { name: string; strokes: { x: number; y: number }[][]; color: number }; bonks: number; movesIn: boolean }, a: { again(): void; home(): void; send(): void; revenge: boolean; clip: (() => void) | null }) {
   const { won, mine, foe } = o;
   const w = won ? mine : foe,
     l = won ? foe : mine;
@@ -209,9 +253,11 @@ export function foughtCard(S: Sheets, o: { won: boolean; mine: Drawn; foe: { nam
   ];
   if (won) kids.push(el('div', 'stampbest', 'WON'));
   if (o.movesIn) kids.push(el('div', 'hintline', `${foe.name} is moving in with you`));
-  if (won) kids.push(el('div', 'row', [button({ icon: 'share', label: 'dare them back', cls: 'btn main', tap: a.send })]));
+  // the answer goes back either way: a win to show off, or the loser asking for another go
+  const back = won || a.revenge;
+  if (back) kids.push(el('div', 'row', [button({ icon: 'share', label: won ? 'dare them back' : 'send revenge', cls: 'btn main', tap: a.send })]));
   const home = button({ icon: 'home', cls: 'btn round', aria: 'Home', tap: a.home });
-  kids.push(el('div', 'row', [home, button({ icon: 'again', label: 'again', cls: won ? 'btn plain' : 'btn main', tap: a.again }), ...(a.clip ? [button({ icon: 'clip', cls: 'btn round', aria: 'See the clip', tap: a.clip })] : [])]));
+  kids.push(el('div', 'row', [home, button({ icon: 'again', label: 'again', cls: back ? 'btn plain' : 'btn main', tap: a.again }), ...(a.clip ? [button({ icon: 'clip', cls: 'btn round', aria: 'See the clip', tap: a.clip })] : [])]));
   return S.show(kids, { cls: 'over fight', stay: true });
 }
 

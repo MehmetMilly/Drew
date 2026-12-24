@@ -4,7 +4,8 @@ import { DUEL, META, WALK, WALKVIEW, WORLD } from '../tuning';
 import { World, type SimEvent } from '../sim/world';
 import { metres, startWalk, type Friend, type Hurdle, type Sign, type WalkDef, type WalkRun } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
-import { startDuel } from '../sim/duel';
+import { arm, startDuel } from '../sim/duel';
+import { drawGear, drawQuick } from './gear';
 import type { Creature } from '../sim/creature';
 import { NAMES } from '../sim/names';
 import type { LivePt } from '../input/pen';
@@ -14,9 +15,12 @@ import { crayonShape } from './ground';
 import { WalkPainter } from './paint';
 import { atHome, placeAt, type View } from './scenery';
 import type { Screen } from './screen';
-import { Says, verdict } from './says';
+import { Says, verdict, type LineKey } from './says';
 import type { Mood } from '../render/face';
 import { aThing } from './things';
+import { drawExit, leavesAt } from './exit';
+import { gagFor, GAG_SURE, type Gag } from './knows';
+import { drawAct, drawTry, drawWish } from './acts';
 
 type Pt = { x: number; y: number };
 
@@ -64,6 +68,8 @@ export interface WalkHooks {
   metres(m: number): void;
   place(name: string): void;
   born(first: boolean): void;
+  /** it has just happened: `leaves` s until he is off */
+  gone(cause: string, leaves: number): void;
   over(r: RunEnd): void;
   sound(e: SimEvent, w: World): void;
   /** the pen moved: speed px/s (0: lifted) */
@@ -73,11 +79,15 @@ export interface WalkHooks {
   guess(strokes: Pt[][]): { label: string; p: number }[];
   /** he got the thing he asked for */
   granted(thing: string): void;
+  /** a drawing played its trick */
+  gag(label: string, g: Gag): void;
   /** a dare is settled: who the player drew, and whether it is still standing */
   fought(won: boolean, mine: Drawn, bonks: number): void;
 }
 
 const DT = WORLD.dt;
+/** s from the end to the card */
+const CARD_AFTER = 2.45;
 
 /** What the board on the door says, one house every thousand metres. */
 const MOVED = ['we moved!', 'moved again!', 'so sorry!', 'not here!', 'nearly!', 'still no!', 'ha ha!', 'go away!', 'last one!', 'oops, no!'];
@@ -118,7 +128,23 @@ export class WalkGame {
   /** scene runs but nothing is happening yet */
   idle = true;
   paused = false;
-  private ghost: { x: number; y: number; t0: number } | null = null;
+  private ghost: { x: number; y: number; t0: number; cause: string } | null = null;
+  /** the world slows down for a close shave until then */
+  private slowUntil = -9;
+  /** a new place, announced once nobody is talking */
+  private pending: string | null = null;
+  /** tricks waiting for the introductions to be over, and those already played */
+  private gags: { cr: number; label: string; at: number }[] = [];
+  private played = new Set<string>();
+  private act: { cr: number; g: Gag; t0: number } | null = null;
+  private guyUntil = -9;
+  private wishAt = 0;
+  private openedAt = 0;
+  private triedAt = -1;
+  private bored = 0;
+  private stub: { x: number; y: number; t0: number } | null = null;
+  /** nobody has ever drawn anything here: show how after a moment */
+  novice = false;
   private inkShown = 1;
   private inkLow = 0;
   private stuckShownFor = 0;
@@ -205,6 +231,20 @@ export class WalkGame {
     this.overT = -1;
     this.told = false;
     this.ghost = null;
+    this.slowUntil = -9;
+    this.pending = null;
+    this.gags = [];
+    this.later = [];
+    this.played.clear();
+    this.act = null;
+    this.guyUntil = -9;
+    this.wishAt = 0;
+    this.openedAt = this.now;
+    this.triedAt = -1;
+    this.bored = 0;
+    this.stub = null;
+    this.quick = null;
+    this.quickDone = false;
     this.acc = 0;
     this.scale = 1;
     this.idle = true;
@@ -286,9 +326,18 @@ export class WalkGame {
       g = w.guy!;
     const wide = this.s.w > this.s.h;
     const baseW = wide ? (WALKVIEW.tall * this.s.w) / this.s.h : WALKVIEW.width;
-    const gx = g.alive ? guyCentre(w, g).x : R.far;
-    let W = baseW,
-      x = gx + W * WALKVIEW.lead;
+    const c0 = g.alive ? guyCentre(w, g) : null;
+    if (!c0 && this.ghost) {
+      // he goes in the middle of the picture, whatever else is happening
+      const G = this.ghost;
+      const W = baseW * 0.68,
+        H = this.s.h / (this.s.w / W);
+      return { x: G.x, y: G.y - 70 - H * 0.02, w: W };
+    }
+    const gx = c0?.x ?? R.far;
+    const wideOf = (px: number) => px * (baseW / WALKVIEW.width);
+    let W: number,
+      x: number;
     const h = R.stuck;
     if (h && g.alive && h.x1 > gx - 40) {
       // fit the whole problem: from him to the far side
@@ -297,10 +346,27 @@ export class WalkGame {
       W = Math.max(baseW, Math.min(WALKVIEW.widest, (b - a) * 1.04));
       x = (a + b) / 2;
     } else {
+      // close on an easy stretch, back for what is coming and for who comes along behind
       const ride = w.creatures[g.ride];
-      if (ride?.alive) W = Math.max(W, Math.min(WALKVIEW.widest, ride.stats.size * 2.1));
+      const size = ride?.alive ? ride.stats.size : 120;
+      const tall = ride?.alive ? ride.stats.h + 80 : 0;
+      W = Math.max(wideOf(WALKVIEW.close), Math.min(WALKVIEW.widest, size / WALKVIEW.fill, 640), tall * (this.s.w / this.s.h) * 1.7);
+      let ahead = 0;
+      for (const q of R.hurdles) if (!q.passed && q.x1 > gx && q.x0 - gx < WALKVIEW.ahead) ahead = Math.max(ahead, Math.min(WALKVIEW.ahead, q.x0 - gx + (q.kind === 'hole' || q.kind === 'pond' ? Math.min(240, q.x1 - q.x0) : 60)));
+      for (const b of w.bodies) if (b.alive && b.data.threat && (b.data.sleep ?? 0) < w.t && b.x > gx && b.x - gx < WALKVIEW.ahead + 160) ahead = Math.max(ahead, b.x - gx + 40);
+      let back = 0;
+      for (const cr of w.creatures) {
+        if (!cr.alive || cr.id === g.ride || cr.bridge || cr.isPiece) continue;
+        const d = gx - w.centroid(cr).x;
+        if (d > 0 && d < WALKVIEW.tail + 120) back = Math.max(back, Math.min(WALKVIEW.tail, d + cr.stats.w * 0.4));
+      }
+      if (ahead) W = Math.max(W, baseW);
+      const left = Math.max(W * (0.5 - WALKVIEW.lead), back),
+        right = Math.max(W * (0.5 + WALKVIEW.lead) * (back ? 0.86 : 1), ahead);
+      W = Math.max(W, Math.min(WALKVIEW.widest, left + right));
+      x = gx - Math.min(left, W * 0.5) + W / 2;
     }
-    let gy = w.land!.y(x - W * WALKVIEW.lead);
+    let gy = w.land!.y(gx);
     if (!isFinite(gy)) gy = h ? Math.max(h.y0, h.y1) : this.cam.y + this.viewH() * (WALKVIEW.ground - 0.5);
     if (h) gy = Math.max(h.y0, h.y1);
     const H = this.s.h / (this.s.w / W);
@@ -327,8 +393,11 @@ export class WalkGame {
     if (this.live || this.wet.length) return; // the page holds still under the pen
     const step = Math.min(0.05, dt);
     // critically damped springs
+    if (this.ghost) k = 9;
+    const ring = !!this.world.duel;
+    if (ring) k = 11;
     for (const q of ['x', 'y', 'w'] as const) {
-      const kk = q === 'y' ? k * 0.7 : k;
+      const kk = q === 'x' || b || this.ghost ? k : k * (ring ? 0.85 : q === 'y' ? 0.7 : 0.45);
       const a = kk * kk * (t[q] - this.cam[q]) - 2 * kk * this.vel[q];
       this.vel[q] += a * step;
       this.cam[q] += this.vel[q] * step;
@@ -344,6 +413,19 @@ export class WalkGame {
     this.view = { x: this.cam.x - this.cam.w / 2 + sx, y: this.cam.y - h / 2 + sy, k: k * this.s.dpr, w: this.cam.w, h };
   }
 
+  private toCss(p: Pt): Pt {
+    const k = this.s.w / this.cam.w;
+    return { x: (p.x - this.view.x) * k, y: (p.y - this.view.y) * k };
+  }
+  /** Where he is on the screen, or where he was. */
+  himAt(): Pt {
+    const h = this.painter.guy.head;
+    return this.toCss(this.ghost ? { x: this.ghost.x, y: this.ghost.y - 36 } : h.x || h.y ? h : { x: this.cam.x, y: this.cam.y });
+  }
+  groundAt(): number {
+    return this.toCss({ x: 0, y: this.cam.y + this.view.h * (WALKVIEW.ground - 0.5) }).y;
+  }
+
   toWorld(cx: number, cy: number): Pt {
     const k = this.s.w / this.cam.w;
     const h = this.s.h / k;
@@ -353,13 +435,14 @@ export class WalkGame {
   // ------------------------------------------------------------------- the pen
 
   private get budget() {
+    if (this.quick) return DUEL.armInk;
     if (this.world.duel) return this.limit;
     return this.cast.length ? this.R.ink : WALKVIEW.firstInk;
   }
 
   down(p: LivePt) {
     if (this.paused || this.overT >= 0 || !this.world.guy?.alive) return;
-    if (this.world.duel && this.cast.length) return this.poke(p); // it is out of your hands now
+    if (this.world.duel && this.cast.length && !this.quick) return this.poke(p); // it is out of your hands now
     this.downAt = { x: p.x, y: p.y, t: this.now };
     this.live = { pts: [p], upAt: Infinity, width: null };
   }
@@ -458,6 +541,7 @@ export class WalkGame {
 
   /** The ink is dry: whatever was drawn wakes up. */
   private birth() {
+    if (this.quick) return this.arm();
     const strokes = this.world.duel ? this.corner(this.wet.map((s) => s.pts)) : this.wet.map((s) => s.pts);
     this.wet = [];
     const used = this.wetLen;
@@ -484,7 +568,7 @@ export class WalkGame {
       const label = top && (hit || top.p > META.sure) ? top.label : null;
       const box = bounds(cr.strokes);
       this.remember(cr, { name: cr.firstName, strokes: homeStrokes(cr.strokes), color, label, p: top?.p ?? 0, temper: cr.temper, scars: [], id: cr.id, at: metres(w), went: 0, home: null, somebody: cr.rooms.length > 0 || cr.strokes.length > 1 || cr.lumps.length > 0 }, box.cx, box.y1);
-      this.painter.plates.push({ cr: cr.id, title: cr.firstName, sub: hit ? `${aThing(hit.label)}! just what he wanted` : verdict(label, top?.p ?? 0, Math.random()), t0: this.now + 0.16, life: first ? 2.8 : 2, tilt: (Math.random() - 0.5) * 0.14 });
+      this.painter.plates.push({ cr: cr.id, title: cr.firstName, sub: hit ? `${aThing(hit.label)}! just what he wanted` : verdict(label, top?.p ?? 0, Math.random()), t0: this.now + 0.16, life: first ? 2.1 : 1.6, tilt: (Math.random() - 0.5) * 0.14 });
       if (this.painter.plates.length > 1) this.painter.plates.shift();
       if (first) this.birthCam = { cr: cr.id, t0: this.now, life: 1.25, zoom: 0.62 };
       if (hit) {
@@ -494,7 +578,11 @@ export class WalkGame {
         cr.face.happy = 1.5;
         this.hooks.granted(hit.label);
       }
-      if (w.guy?.alive && !w.duel) this.guySays(hit ? this.says.line('wished') : this.says.meet(label), first ? 0.75 : 0.35);
+      if (w.guy?.alive && !w.duel) {
+        this.guySays(hit ? this.says.line('wished') : this.says.meet(label), 0.2);
+        const gag = gagFor(top?.label ?? null);
+        if (gag && top!.p > GAG_SURE && !this.played.has(top!.label)) this.gags.push({ cr: cr.id, label: top!.label, at: this.now + (first ? 4.6 : 3.4) });
+      }
     }
     if (made.length) {
       this.nextColor();
@@ -503,6 +591,40 @@ export class WalkGame {
       this.hooks.born(first);
     } else if (w.events.slice(before).some((e) => e.type === 'graft')) this.nextColor();
   }
+
+  /** the moment in a dare to scribble something more: when it began (s) */
+  private quick: { t0: number } | null = null;
+  private quickDone = false;
+
+  /** Time to scribble something. Whatever it is goes to the fighter. */
+  private quickly(now: number) {
+    const D = this.world.duel;
+    if (!D) return;
+    if (!this.quickDone && D.phase === 'fight' && this.world.t - D.at > DUEL.armAt) {
+      this.quickDone = true;
+      this.quick = { t0: now };
+      this.painter.fx.words = [];
+      this.hooks.sound({ type: 'quick', t: this.world.t }, this.world);
+    }
+    if (!this.quick) return;
+    if (D.phase !== 'fight') return void ((this.quick = null), (this.wet = []), (this.live = null), (this.wetLen = 0));
+    if (now - this.quick.t0 > DUEL.armFor) {
+      // the bell again: whatever is on the page counts
+      if (this.live) this.wet.push(this.live), (this.live = null), this.hooks.pen(0);
+      this.arm();
+    }
+  }
+
+  private arm() {
+    const strokes = this.wet.map((s) => s.pts);
+    this.quick = null;
+    this.wet = [];
+    this.wetLen = 0;
+    if (strokes.reduce((a, s) => a + lenOf(s), 0) < 24) return;
+    this.gearColor = this.color;
+    if (arm(this.world, strokes)) this.nextColor(), this.hooks.dry();
+  }
+  private gearColor = 0;
 
   // ----------------------------------------------------------------- shouting
 
@@ -515,22 +637,50 @@ export class WalkGame {
     return `${cr.firstName} II`;
   }
 
-  guySays(text: string, wait = 0) {
-    const w = this.world;
-    this.painter.guy.say(0.5 + text.length * 0.04 + wait);
-    this.painter.fx.say('guy', text, () => (w.guy?.alive ? { x: this.painter.guy.head.x, y: this.painter.guy.head.y - 38 } : null), { wait });
+  /** s until the name card on screen is gone: nobody talks over an introduction */
+  private get cards() {
+    let t = 0;
+    for (const p of this.painter.plates) t = Math.max(t, p.t0 + p.life - this.now);
+    return t;
   }
 
-  creatureSays(cr: Creature, text: string, wait = 0) {
+  /** The highest anybody reaches around x: lines stand above that, never over a face. */
+  private crest(x: number, y: number): number {
+    const w = this.world,
+      P = w.P;
+    let top = y;
+    for (const cr of w.creatures) {
+      if (!cr.alive || cr.bridge) continue;
+      for (const i of cr.ids) if (P.y[i] < top && Math.abs(P.x[i] - x) < 95) top = P.y[i];
+    }
+    const g = this.painter.guy.head;
+    if (w.guy?.alive && Math.abs(g.x - x) < 95) top = Math.min(top, g.y - 14);
+    return Math.max(top, y - 230);
+  }
+
+  /** `prio` 2: news that will not wait for a name card. */
+  guySays(text: string, wait = 0, prio = 1) {
+    const w = this.world,
+      G = this.painter.guy;
+    const hold = prio > 1 ? wait : Math.max(wait, this.cards);
+    if (prio > 1) this.painter.plates = this.painter.plates.filter((p) => this.now - p.t0 < p.life * 0.4);
+    const said = this.painter.fx.say('guy', text, () => (w.guy?.alive ? { x: G.head.x, y: this.crest(G.head.x, G.head.y) - 44, mx: G.head.x, my: G.head.y - 14 } : null), { wait: hold, size: WALKVIEW.talk, prio });
+    if (said) G.say(0.5 + text.length * 0.04 + hold);
+  }
+
+  creatureSays(cr: Creature, text: string, wait = 0, prio = 0) {
     const P = this.painter;
-    P.creatures.look(cr).rig.say(0.4 + text.length * 0.04);
-    P.fx.say('cr' + cr.id, text, () => {
+    const hold = Math.max(wait, this.cards);
+    const said = P.fx.say('cr' + cr.id, text, () => {
       if (!cr.alive) return null;
-      const h = P.creatures.look(cr).hv;
-      if (h.hx || h.hy) return { x: h.hx, y: h.hy - h.r - 26 };
-      const c = this.world.centroid(cr); // not painted yet
-      return { x: c.x, y: c.y - 50 };
-    }, { wait, color: '#1B1B1F' });
+      let h: { hx: number; hy: number; r: number } = P.creatures.look(cr).hv;
+      if (!h.hx && !h.hy) {
+        const c = this.world.centroid(cr); // not painted yet
+        h = { hx: c.x, hy: c.y - 20, r: 20 };
+      }
+      return { x: h.hx, y: this.crest(h.hx, h.hy - h.r) - 42, mx: h.hx, my: h.hy - h.r * 0.6 };
+    }, { wait: hold, size: WALKVIEW.talk, prio });
+    if (said) P.creatures.look(cr).rig.say(0.4 + text.length * 0.04 + hold);
   }
 
   private hear() {
@@ -551,6 +701,38 @@ export class WalkGame {
             fx.burst(cr.bridge?.x0 ?? x, y, 5, '#fff', { shape: 'puff', r: 7, g: -30, speed: 90 });
           }
           break;
+        case 'swift': {
+          const n = e.v ?? 1;
+          this.guySays(n > 1 ? `${['', '', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][Math.min(9, n)]} in a row!` : S.line('swift'), 0.05, 2);
+          this.cheer(1.6);
+          fx.burst(x, y - 60, 10 + 6 * Math.min(4, n), ['#F2C230', '#FFFFFF', '#FF9BB0', '#8CC4F8'], { shape: 'star', r: 8, speed: 420, up: 240 });
+          break;
+        }
+        case 'crossed':
+          this.guySays(S.line('crossed'), 0.05, 2);
+          this.cheer(1.1);
+          fx.burst(x, y - 40, 8, ['#F2C230', '#FFFFFF'], { shape: 'star', r: 7, speed: 300, up: 180 });
+          break;
+        case 'gasp':
+          this.slowUntil = this.now + 0.75;
+          fx.shake = Math.max(fx.shake, 9);
+          fx.burst(x, y, 20, ['#FF9BB0', '#E57A93', '#FFFFFF'], { shape: 'crumb', r: 8, speed: 420, up: 160 });
+          fx.say('chomp', 'CHOMP', () => ({ x: x + 10, y: y - 60 }), { size: 58, life: 0.8, loud: true });
+          this.guySays(S.line('gasp'), 0.85, 2);
+          break;
+        case 'stub':
+          this.stub = { x: this.painter.guy.head.x, y: this.painter.guy.head.y, t0: this.now + 0.5 };
+          this.guySays(S.line('stub'), 0.1, 2);
+          break;
+        case 'aboard':
+          if (cr) this.creatureSays(cr, S.line('aboard'), 0.25);
+          break;
+        case 'bowled':
+          fx.shake = Math.max(fx.shake, 10);
+          fx.burst(x, y, 12, ['#ECE6D8', '#FFFFFF'], { shape: 'star', r: 8, speed: 380 });
+          this.guySays(S.line('bowled'), 0, 2);
+          this.freeze = 0.05;
+          break;
         case 'letgo':
           if (cr) this.creatureSays(cr, S.line('letgo'));
           break;
@@ -570,12 +752,12 @@ export class WalkGame {
           if (cr) {
             const b = w.centroid(cr);
             fx.burst(b.x, b.y + cr.stats.h / 2, 5, '#fff', { shape: 'puff', r: 8, g: -30, speed: 110, up: 10 });
-            if (cr.id === w.guy?.ride && (e.v ?? 0) > 130 && this.shout(2.5)) this.guySays(S.line('leap'));
+            if (cr.id === w.guy?.ride && (e.v ?? 0) > 130 && this.shout(2.5)) this.guySays(S.line('leap'), 0, 0);
           }
           break;
         case 'stuck': {
           const k = e.text === 'hole' ? 'stuckHole' : e.text === 'wall' ? 'stuckWall' : e.text === 'spikes' ? 'stuckSpikes' : 'stuckPond';
-          if (cr) this.creatureSays(cr, S.line(k));
+          if (cr) this.creatureSays(cr, S.line(k), 0, 1);
           this.stuckShownFor = 0;
           break;
         }
@@ -586,17 +768,19 @@ export class WalkGame {
           fx.burst(x, y, 26, ['#1B1B1F', '#E23B2E', '#FFB02E'], { speed: 620, r: 8, shape: 'crumb', up: 260 });
           fx.burst(x, y, 12, '#5b5563', { shape: 'puff', r: 17, speed: 190, g: -60, life: 0.9 });
           fx.splat(x, w.land!.floor(x), 40, '#2A2630');
+          this.scar('soot', x, y, 330);
           break;
         case 'smash':
         case 'snip':
           fx.shake = Math.max(fx.shake, 5);
           if (cr) this.creatureSays(cr, S.line('hurt'));
+          if (e.type === 'smash' && cr) this.painter.creatures.mark(cr, 'bump');
           fx.burst(x, y, 9, '#1B1B1F', { shape: 'dash', r: 6, speed: 330 });
           break;
         case 'shatter':
           fx.shake = Math.max(fx.shake, 9);
           fx.burst(x, y, 18, ['#ECE6D8', '#FFFFFF', '#CFC7B4'], { shape: 'crumb', r: 9, speed: 480, up: 240 });
-          if (cr) this.creatureSays(cr, S.line('shatter'), 0.1);
+          if (cr) this.creatureSays(cr, S.line('shatter'), 0.1), this.painter.creatures.mark(cr, 'bump');
           this.freeze = 0.05;
           break;
         case 'jam':
@@ -610,6 +794,7 @@ export class WalkGame {
           if (Math.abs(x - this.cam.x) < 500) {
             fx.shake = Math.max(fx.shake, 7);
             fx.burst(x, y + 32, 8, '#fff', { shape: 'puff', r: 9, g: -20, speed: 230, up: 20 });
+            this.scar('nope', x, y, 130);
           }
           break;
         case 'rub':
@@ -618,8 +803,8 @@ export class WalkGame {
         case 'rescue':
           fx.burst(x, y, 26, ['#F2C230', '#FFFFFF', '#FF9BB0', '#8CC4F8'], { shape: 'star', r: 9, speed: 460, up: 260 });
           if (cr) {
+            this.painter.plates = [{ cr: cr.id, title: cr.firstName, sub: 'comes home with you', t0: this.now + 0.3, life: 1.8, tilt: -0.06 }];
             this.creatureSays(cr, S.line('freed'), 0.2);
-            this.painter.plates = [{ cr: cr.id, title: cr.firstName, sub: 'comes home with you', t0: this.now + 0.3, life: 2.2, tilt: -0.06 }];
           }
           break;
         case 'pickup':
@@ -628,20 +813,43 @@ export class WalkGame {
           break;
         case 'plane':
           this.painter.planes.push({ x: x + 260, y, vx: -520 });
-          if (this.shout(1)) this.guySays(S.line('bomb'), 0.5);
+          if (this.shout(1)) this.guySays(S.line('bomb'), 0.4, 2);
           break;
         case 'rumble':
-          if (this.shout(1)) this.guySays(S.line('ball'), 0.2);
+          if (this.shout(1)) this.guySays(S.line('ball'), 0.1, 2);
           fx.shake = Math.max(fx.shake, 4);
           break;
         case 'snipsCome':
-          if (this.shout(1)) this.guySays(S.line('snips'), 0.1);
+          if (this.shout(1)) this.guySays(S.line('snips'), 0.05, 2);
           break;
         case 'eraserWakes':
-          this.guySays(S.line('wakes'), 0.2);
+          this.guySays(S.line('wakes'), 0.6, 2);
+          this.painter.peekAt = this.now;
+          break;
+        case 'big':
+          fx.words = fx.words.filter((q) => q.loud);
+          this.guySays(S.line(e.text as 'cat'), { cat: 0.5, moon: 1.1, sneeze: 0.7, stampede: 1.5, rain: 0.8 }[e.text!] ?? 0, 2);
+          if (e.text === 'stampede') this.later.push([this.now + 5.6, 'stampedeBack'], [this.now + 8.1, 'stampedeBug']);
+          if (e.text === 'sneeze') for (const [d, q] of [[0.55, 'ah...'], [1.15, 'AAH...']] as const) fx.say('ah' + q, q, () => ({ x: this.cam.x + 20, y: this.cam.y - this.view.h * 0.24 }), { size: d > 1 ? 66 : 44, life: 0.55, wait: d, loud: true });
+          break;
+        case 'swat':
+          fx.shake = Math.max(fx.shake, 16);
+          this.freeze = 0.07;
+          fx.say('swat', 'BAP', () => ({ x: this.view.x + this.view.w * 0.4, y: this.cam.y + this.view.h * 0.06 }), { size: 92, life: 0.7, loud: true });
+          this.guySays(S.line('swat'), 1.2, 2);
+          this.cheer(3);
+          break;
+        case 'choo':
+          fx.shake = Math.max(fx.shake, 18);
+          fx.say('choo', 'CHOO!', () => ({ x: this.cam.x + 30, y: this.cam.y - this.view.h * 0.22 }), { size: 110, life: 0.85, loud: true });
+          fx.burst(this.cam.x - this.view.w * 0.2, y - 220, 40, ['#FFFFFF', '#CFE6FA', '#8CC4F8'], { shape: 'drop', r: 8, speed: 900, g: 500, life: 1.1 });
+          this.guySays(S.line('choo'), 0.25, 2);
+          break;
+        case 'bigEnd':
+          if (e.text === 'moon') this.guySays(S.line('moonEnd'), 0.1, 1);
           break;
         case 'bail':
-          this.guySays(S.line('bail'));
+          this.guySays(S.line('bail'), 0, 2);
           break;
         case 'left':
         case 'fell':
@@ -649,8 +857,22 @@ export class WalkGame {
         // ---- a dare
         case 'bell':
           this.painter.plates = [];
-          fx.say('bell', S.line('bell'), () => ({ x: this.cam.x, y: WALK.startY - 300 }), { size: 78, life: 0.8 });
+          fx.say('bell', S.line('bell'), () => ({ x: this.cam.x, y: WALK.startY - 300 }), { size: 78, life: 0.8, loud: true });
           fx.shake = Math.max(fx.shake, 5);
+          break;
+        case 'arm': {
+          const G = w.duel!.gear!;
+          fx.say('gear', { sword: 'SWORD!', hat: 'HAT!', rock: 'ROCK!' }[G.kind], () => ({ x: this.cam.x, y: WALK.startY - 330 }), { size: 84, life: 0.95, loud: true });
+          fx.burst(x, y, 24, [crayon(this.gearColor).fill, crayon(this.gearColor).deep, '#FFFFFF'], { shape: 'star', r: 9, speed: 460, up: 160 });
+          fx.ring(x, y, 130, crayon(this.gearColor).fill, 0.4);
+          break;
+        }
+        case 'thud':
+          fx.shake = Math.max(fx.shake, 6);
+          fx.burst(x, y, 8, '#fff', { shape: 'puff', r: 10, speed: 190, g: -20 });
+          break;
+        case 'gearOver':
+          fx.burst(x, y - 30, 16, [crayon(this.gearColor).fill, '#FFFFFF'], { shape: 'crumb', r: 8, speed: 360, up: 200 });
           break;
         case 'windup':
           if (cr) fx.burst(x, w.land!.floor(x), 3, '#fff', { shape: 'puff', r: 7, g: -20, speed: 90 });
@@ -660,7 +882,7 @@ export class WalkGame {
           fx.shake = Math.max(fx.shake, 5 + 13 * k);
           fx.ring(x, y, 60 + 90 * k, '#FFFFFF', 0.28);
           fx.burst(x, y, 6 + Math.round(12 * k), ['#F2C230', '#FFFFFF', '#FF9BB0'], { shape: 'star', r: 8 + 5 * k, speed: 300 + 420 * k, up: 90 });
-          fx.say('bonk' + (w.duel!.bonks % 2), S.line('knock'), () => ({ x, y: y - 46 }), { size: 30 + 30 * k, life: 0.55, wait: 0.02 });
+          fx.say('bonk' + (w.duel!.bonks % 2), S.line('knock'), () => ({ x, y: y - 46 }), { size: 30 + 30 * k, life: 0.55, wait: 0.02, loud: true });
           this.freeze = 0.03 + 0.06 * k;
           if (cr) this.wound(x, y);
           break;
@@ -678,15 +900,80 @@ export class WalkGame {
           break;
         }
         case 'guyDied':
-          this.ghost = { x, y, t0: this.now };
-          fx.shake = 14;
-          fx.burst(x, y, 26, ['#17171B', '#F2C230', '#17171B'], { speed: 420, r: 6, up: 200 });
-          fx.burst(x, y, 9, '#fff', { shape: 'puff', r: 14, speed: 140, g: -40 });
-          fx.splat(x, w.land!.floor(x) === Infinity ? y : w.land!.floor(x), 26, '#17171B');
+          this.die(x, y, e.text ?? '');
           break;
       }
     }
   }
+
+  /** His feet at the end: on the ground if there is any, over the hole if he fell in it. */
+  private die(x: number, y: number, cause: string) {
+    const w = this.world,
+      R = this.R;
+    let fy = y + 22;
+    const floor = w.land!.y(x);
+    if (cause === 'fell') {
+      const h = R.hurdles.find((q) => q.kind === 'hole' && x > q.x0 - 60 && x < q.x1 + 60);
+      if (h) (x = Math.max(h.x0 + 30, Math.min(h.x1 - 30, x))), (fy = Math.min(h.y0, h.y1) - 16);
+    } else if (isFinite(floor) && (cause !== 'rubbed out' || floor - fy < 60)) fy = floor - 2;
+    this.ghost = { x, y: fy, t0: this.now, cause };
+    this.hooks.gone(cause, leavesAt(cause));
+    this.act = null;
+    this.gags = [];
+    this.later = [];
+    this.painter.fx.words = [];
+    this.painter.plates = [];
+    this.painter.fx.shake = cause === 'blast' || cause === 'stamped' || cause === 'squashed' ? 12 : 4;
+  }
+
+  /** What just happened shows on every face near it. */
+  private scar(kind: 'soot' | 'nope', x: number, y: number, r: number) {
+    const w = this.world;
+    for (const cr of w.creatures) {
+      if (!cr.alive || cr.bridge) continue;
+      const c = w.centroid(cr);
+      if (Math.hypot(c.x - x, (c.y - y) * 0.6) < r + cr.stats.w / 2) this.painter.creatures.mark(cr, kind);
+    }
+  }
+
+  private cheer(s: number) {
+    this.painter.guyAct = 'cheer';
+    this.guyUntil = this.now + s;
+    for (const cr of this.world.creatures) if (cr.alive) cr.face.happy = Math.max(cr.face.happy, s);
+  }
+
+  // ------------------------------------------------------------- it knows what you drew
+
+  private tricks(now: number, dt: number) {
+    const w = this.world,
+      g = w.guy!;
+    if (this.guyUntil > 0 && now > this.guyUntil) (this.guyUntil = -9), (this.painter.guyAct = 'none');
+    if (this.act && (now - this.act.t0 > (this.act.g.dur ?? 0) + 0.2 || !w.creatures[this.act.cr]?.alive)) this.act = null;
+    const q = this.gags[0];
+    if (!q || now < q.at || this.act || !g.alive || this.drawing) return;
+    const cr = w.creatures[q.cr];
+    // not while there is something more pressing
+    if (!cr?.alive || cr.bridge || now > q.at + 14) return void this.gags.shift();
+    if (this.R.stuck || this.R.big || !this.painter.fx.quiet || this.cards > 0 || g.mood === 'cower' || Math.abs(w.centroid(cr).x - this.cam.x) > this.cam.w * 0.5) return;
+    this.gags.shift();
+    const G = gagFor(q.label)!;
+    this.played.add(q.label);
+    this.act = { cr: cr.id, g: G, t0: now };
+    this.guySays(G.guy, 0, 2);
+    if (G.back) this.creatureSays(cr, G.back, 1.25 + G.guy.length * 0.045, 2);
+    if (G.guyAct) (this.painter.guyAct = G.guyAct === 'happy' ? 'cheer' : G.guyAct), (this.guyUntil = now + (G.guyAct === 'sleep' ? (G.dur ?? 4) : 1.8));
+    if (G.mark) for (const o of G.all ? w.creatures.filter((c) => c.alive) : [cr]) this.painter.creatures.mark(o, G.mark);
+    if (G.ink) this.R.ink = Math.min(WALK.inkMax, this.R.ink + G.ink);
+    if (G.end) this.crayons += G.end;
+    if (G.boost) this.R.boostUntil = w.t + G.boost;
+    if (G.hop) this.R.hopAt = w.t + 0.5 + G.guy.length * 0.05;
+    cr.face.happy = 1.4;
+    this.hooks.gag(q.label, G);
+    void dt;
+  }
+
+  /** lines that belong to a later moment of something big */
+  private later: [number, LineKey][] = [];
 
   private shout(every: number) {
     if (this.now < this.shoutAt) return false;
@@ -703,14 +990,16 @@ export class WalkGame {
       P = this.painter;
     if (this.paused) dt = 0;
     const drawing = this.drawing;
-    const dryFor = this.cast.length ? WALKVIEW.dry : WALKVIEW.dryFirst;
+    this.quickly(now);
+    const dryFor = this.quick ? WALKVIEW.dryQuick : this.cast.length ? WALKVIEW.dry : WALKVIEW.dryFirst;
     if (!this.live && this.wet.length && now - this.lastUp > dryFor) this.birth();
 
     // ---- time: nearly stopped while drawing, slow for a birth, slow for the end
     let want = 1;
-    if (drawing) want = WALKVIEW.drawTime;
+    if (drawing || this.quick) want = this.quick ? 0.008 : WALKVIEW.drawTime;
     else if (this.birthCam) want = 0.45;
-    else if (this.overT >= 0) want = now - this.overT < 0.9 ? 0.22 : 0.8;
+    else if (this.overT >= 0) want = now - this.overT < 0.75 ? 0.06 : 0.8;
+    else if (now < this.slowUntil) want = 0.2;
     this.scale += (want - this.scale) * Math.min(1, dt * (want < this.scale ? 20 : 9));
     if (this.freeze > 0) this.freeze -= dt;
     else this.acc += Math.min(0.05, dt) * this.scale;
@@ -723,6 +1012,9 @@ export class WalkGame {
     }
     if (n === 4) this.acc = 0;
     this.after(now, dt);
+    if (this.later.length && now > this.later[0][0]) this.guySays(this.says.line(this.later.shift()![1]), 0, 2);
+    this.tricks(now, dt);
+    if (this.pending && !this.cards && P.fx.quiet && !drawing && this.overT < 0) this.hooks.place(this.pending), (this.pending = null);
     this.moveCam(dt);
     this.setView();
     P.fx.step(dt * Math.max(0.25, this.scale));
@@ -735,14 +1027,14 @@ export class WalkGame {
     const place = placeAt(this.view.x + this.view.w * 0.4);
     this.s.sky(place.a, place.b, place.t);
     if (place.index !== this.placeIdx) {
-      if (this.placeIdx >= 0 || !this.idle) this.hooks.place(place.a.name);
+      if (this.placeIdx >= 0 || !this.idle) this.pending = place.a.name;
       this.placeIdx = place.index;
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.s.canvas.width, this.s.canvas.height);
     const wet = this.live ? [...this.wet, this.live] : this.wet;
     const dry = this.live || !this.wet.length ? 0 : Math.min(1, (now - this.lastUp) / dryFor);
-    P.draw(g, this.view, { alpha: Math.min(1, this.acc / DT), t: now, dt, base: this.cam.y + this.view.h * (WALKVIEW.ground - 0.5), wet, wetDry: dry, color: this.color, mood: w.duel ? (cr) => this.fighting(cr) : undefined, overlay: (q) => this.overlay(q, now, dt) });
+    P.draw(g, this.view, { alpha: Math.min(1, this.acc / DT), t: now, dt, base: this.cam.y + this.view.h * (WALKVIEW.ground - 0.5), sky: (this.s.safe.t + 92) / (this.s.w / this.cam.w), wet, wetDry: dry, color: this.color, mood: w.duel ? (cr) => this.fighting(cr) : this.ghost ? (cr) => (cr.id % 2 ? 'sad' : 'worried') : undefined, overlay: (q) => this.overlay(q, now, dt) });
     this.crayonBar(g, dt);
     void R;
   }
@@ -804,6 +1096,15 @@ export class WalkGame {
     if (g.alive && R.eraser.awakeAt >= 0) {
       const d = R.far - R.eraser.x;
       if (d < 330 && this.shout(3.2)) this.guySays(this.says.line('near'));
+      const best = R.signs.find((s) => s.kind === 'best');
+      if (best && isFinite(best.y) && R.far > best.x - 6) {
+        R.signs.splice(R.signs.indexOf(best), 1);
+        this.painter.guy.flag = true;
+        this.guySays(this.says.line('flag'), 0, 2);
+        this.cheer(1.5);
+        this.painter.fx.burst(best.x, best.y - 60, 24, ['#F2C230', '#FFFFFF', '#FF9BB0'], { shape: 'star', r: 9, speed: 460, up: 260 });
+        this.hooks.sound({ type: 'flag', t: w.t, x: best.x, y: best.y }, w);
+      }
       if (this.painter.rub && Math.random() < dt * 40) this.painter.fx.burst(this.painter.rub.x, this.painter.rub.y, 1, ['#FF9BB0', '#E57A93', '#C9C2B4'], { shape: 'crumb', r: 6, speed: 300 });
     }
     if (R.overAt >= 0 && this.overT < 0) this.overT = now;
@@ -820,7 +1121,7 @@ export class WalkGame {
       }
       return;
     }
-    if (this.overT >= 0 && !this.told && now - this.overT > 1.5) {
+    if (this.overT >= 0 && !this.told && now - this.overT > CARD_AFTER) {
       this.told = true;
       this.hooks.over({
         metres: m,
@@ -846,11 +1147,92 @@ export class WalkGame {
 
   private overlay(g: CanvasRenderingContext2D, now: number, _dt: number) {
     const R = this.R;
-    if (this.ghost) this.drawGhost(g, now);
+    if (this.ghost) {
+      const G = this.ghost;
+      drawExit(g, G.cause, G.x, G.y, now - G.t0, now);
+      this.drawGhost(g, now);
+    }
+    const D = this.world.duel;
+    if (D?.gear) {
+      const cr = this.world.creatures[D.gear.owner];
+      if (cr) {
+        const hv = this.painter.creatures.look(cr).hv;
+        let top = hv.hy - hv.r;
+        for (const i of cr.ids) if (Math.abs(this.world.P.x[i] - hv.hx) < hv.r * 0.7) top = Math.min(top, this.world.P.y[i]);
+        drawGear(g, this.world, D.gear, this.gearColor, { x: hv.hx, y: hv.hy, r: hv.r, top }, now);
+      }
+    }
+    if (this.quick) drawQuick(g, this.cam.x, this.view.y + this.view.h * 0.27, this.view.w / 620, now - this.quick.t0, 1 - (now - this.quick.t0) / DUEL.armFor, this.drawing);
+    this.act && drawAct(g, this.act.g, now - this.act.t0, now, this.spotOf(this.act.cr), this.painter.guy.head);
+    if (this.idle && !this.live && !this.wet.length && !R.stuck) this.waiting(g, now);
+    else this.wishing(g, now);
+    if (this.stub) this.flyingStub(g, now);
     const h = R.stuck;
-    if (h && !this.live && !this.wet.length && (this.stuckShownFor > (this.taught.has(h.kind) ? 5 : 0.9))) this.hint(g, h, now);
+    if (h && !this.ghost && !this.live && !this.wet.length && (this.stuckShownFor > (this.taught.has(h.kind) ? 5 : 0.9))) this.hint(g, h, now);
     if (!this.live && this.taughtBy(h)) this.onTaught?.(h!.kind), this.taught.add(h!.kind);
   }
+
+  private spotOf(id: number) {
+    const cr = this.world.creatures[id];
+    const hv = this.painter.creatures.look(cr).hv;
+    return { x: hv.hx, y: hv.hy, r: hv.r, top: this.crest(hv.hx, hv.hy - hv.r), foot: this.world.land!.floor(hv.hx) };
+  }
+
+  /** He has thought of something new he would love. */
+  wishNow() {
+    this.wishAt = this.now + 0.4;
+  }
+
+  /** What he would love, in a thought bubble: once as they set off, and again now and then. */
+  private wishing(g: CanvasRenderingContext2D, now: number) {
+    if (!this.wish || this.world.duel || !this.world.guy?.alive || this.overT >= 0) return;
+    if (!this.wishAt) this.wishAt = now + 7;
+    const u = now - this.wishAt;
+    if (u < 0) return;
+    if (u === 0 || (u < 0.1 && (!this.painter.fx.quiet || this.cards > 0 || this.R.stuck || this.R.big))) return void (this.wishAt = now + 0.6);
+    if (u > 3.4 || (u > 0.5 && !this.painter.fx.quiet)) return void (this.wishAt = now + 26);
+    if (this.drawing) return;
+    const h = this.painter.guy.head;
+    drawWish(g, h.x, this.crest(h.x, h.y) - 20, h.y, aThing(this.wish), u, 3.4, this.view);
+  }
+
+  /** Nobody has drawn anything yet. First a crayon shows how; then he takes matters into his own hands. */
+  private waiting(g: CanvasRenderingContext2D, now: number) {
+    if (this.world.duel || this.carry || this.paused) return;
+    const u = now - this.openedAt;
+    const w = this.world,
+      c = guyCentre(w, w.guy!);
+    if (u > 7 && this.bored < 1) (this.bored = 1), this.guySays(this.says.line('bored'));
+    if (u > 11.5 && this.bored < 2) (this.bored = 2), (this.triedAt = now + 1.1), this.guySays(this.says.line('self'));
+    if (this.triedAt > 0) {
+      const q = now - this.triedAt;
+      if (q > 4.4 && this.bored < 3) (this.bored = 3), this.guySays(this.says.line('selfDone'));
+      if (q < 7.5) return drawTry(g, c.x + 92, WALK.startY - 4, q, now);
+      this.triedAt = -1;
+    }
+    const v = u - (this.novice ? 2.6 : 9);
+    if (v > 0) drawAct(g, null, v % 5.4, now, { x: this.cam.x + 36, y: WALK.startY - 150, r: 60, top: 0, foot: WALK.startY - 14 }, c, this.color);
+  }
+
+  /** The spare stub flies from his scarf to where the crayon is kept. */
+  private flyingStub(g: CanvasRenderingContext2D, now: number) {
+    const S = this.stub!;
+    const u = (now - S.t0) / 0.7;
+    if (u < 0) return;
+    if (u >= 1) {
+      this.stub = null;
+      this.inkGot = now;
+      return;
+    }
+    const to = { x: this.view.x + this.view.w / 2, y: this.view.y + this.view.h - (this.s.safe.b + 38) / (this.s.w / this.cam.w) };
+    const c = crayon(this.color);
+    g.save();
+    g.translate(S.x + (to.x - S.x) * u, S.y + (to.y - S.y) * u * u - 150 * Math.sin(Math.PI * u) * (1 - u * 0.5));
+    g.rotate(u * 11);
+    crayonShape(g, 40, 16, c.fill, c.deep, '#FFFFFF');
+    g.restore();
+  }
+  private inkGot = -9;
 
   private taughtBy(h: Hurdle | null) {
     return !!h && !this.taught.has(h.kind) && this.world.creatures.some((c) => c.bridge);
@@ -897,10 +1279,10 @@ export class WalkGame {
   private drawGhost(g: CanvasRenderingContext2D, now: number) {
     const G = this.ghost!;
     const u = now - G.t0;
-    if (u < 0.35) return;
-    const t = u - 0.35;
+    if (u < leavesAt(G.cause)) return;
+    const t = u - leavesAt(G.cause);
     const x = G.x + Math.sin(t * 2.4) * 16,
-      y = G.y - 20 - t * 46;
+      y = G.y - 30 - t * 46;
     g.save();
     g.translate(x, y);
     g.globalAlpha = Math.min(1, t * 4) * Math.max(0, 1 - Math.max(0, t - 2.6));
@@ -952,16 +1334,18 @@ export class WalkGame {
   private crayonBar(g: CanvasRenderingContext2D, dt: number) {
     const s = this.s;
     const spent = this.wetLen;
-    const left = this.world.duel ? Math.max(0, 1 - spent / this.limit) : this.cast.length ? Math.max(0, (this.R.ink - spent) / WALK.inkMax) : Math.max(0, 1 - spent / WALKVIEW.firstInk);
+    const left = this.quick ? Math.max(0, 1 - spent / DUEL.armInk) : this.world.duel ? Math.max(0, 1 - spent / this.limit) : this.cast.length ? Math.max(0, (this.R.ink - spent) / WALK.inkMax) : Math.max(0, 1 - spent / WALKVIEW.firstInk);
     this.inkShown += (left - this.inkShown) * Math.min(1, dt * 14);
-    if (this.overT >= 0 || (this.world.duel && this.cast.length)) return;
+    if (this.overT >= 0 || (this.world.duel && this.cast.length && !this.quick)) return;
     const c = crayon(this.color);
     const W = Math.min(330, s.w * 0.62);
     const y = s.h - s.safe.b - 38;
     g.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
     const no = this.now - this.inkLow < 0.4 ? Math.sin(this.now * 60) * 6 : 0;
     g.save();
+    const got = this.now - this.inkGot < 0.35 ? 1 + 0.22 * Math.sin(((this.now - this.inkGot) / 0.35) * Math.PI) : 1;
     g.translate(s.w / 2 + no, y);
+    g.scale(got, got);
     // where the rest of it used to be
     g.strokeStyle = 'rgba(255,255,255,.28)';
     g.lineWidth = 2;

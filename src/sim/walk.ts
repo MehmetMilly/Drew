@@ -11,6 +11,7 @@ import { spawnEntity } from './hazards';
 import { startProps } from './props';
 import { startDamage } from './damage';
 import { dismount, guyCentre, killGuy, setMood, spawnGuy, thinkGuy, type Guy } from './littleguy';
+import { stepBig, type Big, type BigKind } from './big';
 import { homeStep, planHome } from './home';
 import { duelStep, planDuel } from './duel';
 import type { Pt } from './geom';
@@ -45,6 +46,8 @@ export interface Pickup {
   x: number;
   y: number;
   taken: number; // time, -1 not yet
+  /** still coming down from the sky, to this height */
+  to?: number;
 }
 
 export interface Sign {
@@ -71,6 +74,8 @@ export interface WalkDef {
   best?: number;
   /** the first beats, in order (otherwise the usual opening) */
   opening?: HurdleKind[];
+  /** the big surprises of this walk, in order (none: nothing big happens) */
+  bigs?: BigKind[];
 }
 
 export interface Beat {
@@ -133,6 +138,17 @@ export interface WalkRun {
   gasps: number;
   /** the one he just got off because there was too little of it left */
   spent: number;
+  /** where he last had to dig out a spare stub: hurdle id, -2 for nobody left */
+  stubAt: number;
+  /** everybody jumps for joy (or sneezes) then, -1 never */
+  hopAt: number;
+  /** the big thing happening to the page right now */
+  big: Big | null;
+  bigs: number;
+  /** metres before the next one */
+  bigNext: number;
+  /** the Eraser is out of the picture until then */
+  awayUntil: number;
   savedAt: number; // second wind: untouchable until shortly after this
   seen: number;
   log: { t: number; type: string; m: number; cr?: number; text?: string }[];
@@ -168,6 +184,12 @@ export function blankRun(def: WalkDef): WalkRun {
     flow: 0,
     gasps: 0,
     spent: -1,
+    stubAt: -1,
+    hopAt: -1,
+    big: null,
+    bigs: 0,
+    bigNext: WALK.bigFirst + ((def.seed >>> 3) % 50),
+    awayUntil: -9,
     savedAt: -99,
     seen: 0,
     log: [],
@@ -478,7 +500,7 @@ export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
       const host = w.creatures[g.ride] ?? null;
       if (host && climbOn(w, cr, host, c)) return;
       let back = host ? Math.min(90, host.stats.w / 2) : 40;
-      for (const o of w.creatures) if (o.alive && !o.bridge && !o.aboard && o.id < cr.id && o.id !== g.ride) back += Math.min(110, o.stats.w) + WALK.follow;
+      for (const o of w.creatures) if (o.alive && !o.bridge && !o.aboard && o.id < cr.id && o.id !== g.ride) back += Math.min(90, o.stats.w) * 0.7 + WALK.follow;
       tx = gc.x - Math.min(WALK.trail, back + WALK.follow + cr.stats.w / 2);
       // fallen behind: it runs
       const lost = tx - c.x;
@@ -545,7 +567,7 @@ export function planWalk(w: World, cr: Creature, c: { x: number; y: number }) {
       let go = false;
       if (a.kind === 'hole' || a.kind === 'spikes') {
         const wide = a.x1 - a.x0;
-        const can = hopRange(cr);
+        const can = hopRange(cr) * (w.gravity < WORLD.gravity ? 1.6 : 1);
         if (wide <= can || panic) {
           // those behind always follow; he only gets a miracle or two
           const sure = wide <= can || !mine || R.gasps < WALK.gasps;
@@ -994,6 +1016,11 @@ export function walkStep(w: World) {
     else deckOf(w, cr);
   }
   stepEraser(w, R, g, m);
+  if (R.hopAt >= 0 && w.t >= R.hopAt) {
+    R.hopAt = -1;
+    for (const cr of w.creatures) if (cr.alive && !cr.bridge && !cr.aboard && grounded(w, cr) && !cr.brain.halt) leap(w, cr, 70, 90);
+  }
+  stepBig(w, R, g, gx, m);
   stepHurdles(w, R, g, gx);
   stepPickups(w, R, g);
   if (g.alive && R.overAt < 0) trickle(w, R);
@@ -1031,7 +1058,15 @@ export const helpFor = (h: Hurdle) => F.hypot(h.x1 - h.x0 + 110, h.y1 - h.y0) * 
 function trickle(w: World, R: WalkRun) {
   const alone = w.guy!.ride < 0 && w.creatures.length > 0 && nearestCarrier(w, R.far) < 0;
   const need = Math.max(R.stuck ? helpFor(R.stuck) : 0, alone ? WALK.inkAlone : 0);
-  if (R.ink < need) R.ink = Math.min(need, R.ink + WALK.inkHelp * WORLD.dt);
+  if (R.ink >= need) return;
+  // he has a stub tucked into his scarf for days like this
+  const at = R.stuck?.id ?? -2;
+  if (R.stubAt !== at && R.ink < need * 0.8) {
+    R.stubAt = at;
+    const c = guyCentre(w, w.guy!);
+    w.emit({ type: 'stub', x: c.x, y: c.y });
+  }
+  R.ink = Math.min(need, R.ink + WALK.inkHelp * WORLD.dt);
 }
 
 function die(w: World, g: Guy, cause: string) {
@@ -1053,7 +1088,7 @@ function stepEraser(w: World, R: WalkRun, g: Guy, m: number) {
   E.v += (WALK.eraserV0 + (WALK.eraserV1 - WALK.eraserV0) * u - E.v) * 0.02;
   if (R.overAt >= 0) E.v *= 0.97;
   E.x += E.v * WORLD.dt;
-  E.x = Math.max(E.x, R.far - (m < WALK.eraserKind ? WALK.eraserLag : WALK.eraserNear));
+  if (w.t > R.awayUntil) E.x = Math.max(E.x, R.far - (m < WALK.eraserKind ? WALK.eraserLag : WALK.eraserNear));
   // it rubs out what it reaches, from the back
   const P = w.P,
     C = w.C;
@@ -1303,6 +1338,11 @@ function stepCage(w: World, R: WalkRun, b: Body, g: Guy) {
 function stepPickups(w: World, R: WalkRun, g: Guy) {
   const P = w.P;
   for (const p of R.pickups) {
+    if (p.to !== undefined) {
+      // on its little parachute
+      p.y = Math.min(p.to, p.y + WALK.rainSpeed * WORLD.dt);
+      if (p.y >= p.to) p.to = undefined;
+    }
     if (p.taken >= 0 || p.x > R.far + 700 || p.x < R.far - 700) continue;
     const near = (i: number) => Math.abs(P.x[i] - p.x) < 34 && Math.abs(P.y[i] - p.y) < 40;
     if (!(g.alive && g.ids.some(near)) && !w.creatures.some((cr) => cr.alive && cr.ids.some(near))) continue;

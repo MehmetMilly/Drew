@@ -43,7 +43,11 @@ interface Look {
   hv: HeadView;
   /** plasters: stuck to particle i, turned like the line from i to j */
   plasters: { i: number; j: number; turn: number }[];
+  /** what the road did to its face, and when */
+  marks: { kind: Mark; at: number }[];
 }
+/** soot from a bomb, a rejection stamped on the forehead, a bump on the head, a party hat */
+export type Mark = 'soot' | 'nope' | 'bump' | 'hat' | 'shades' | 'bowl' | 'crown';
 
 export interface Spill {
   x: number;
@@ -69,7 +73,7 @@ export class CreaturePainter {
 
   look(cr: Creature): Look {
     let l = this.looks.get(cr);
-    if (!l) this.looks.set(cr, (l = { rig: new FaceRig(), rooms: 0, hv: { hx: 0, hy: 0, angle: 0, r: 20, er: 9 }, plasters: [] }));
+    if (!l) this.looks.set(cr, (l = { rig: new FaceRig(), rooms: 0, hv: { hx: 0, hy: 0, angle: 0, r: 20, er: 9 }, plasters: [], marks: [] }));
     return l;
   }
 
@@ -82,6 +86,13 @@ export class CreaturePainter {
       if (near.length < 2 || L.plasters.some((q) => q.i === near[0])) continue;
       L.plasters.push({ i: near[0], j: near[1], turn: 0.5 * hashNoise(near[0], 6) + (L.plasters.length % 2 ? 0.7 : -0.7) });
     }
+  }
+
+  /** Something happened to its face, and it shows from now on. */
+  mark(cr: Creature, kind: Mark) {
+    const L = this.look(cr);
+    L.marks = L.marks.filter((m) => m.kind !== kind);
+    L.marks.push({ kind, at: this.w.t });
   }
 
   px(i: number, a: number) {
@@ -418,6 +429,16 @@ export class CreaturePainter {
     L.rig.step(o.dt, o.mood ?? moodOf(cr, o.rest ?? restMood(cr)));
     const v = this.faceView(cr, hv, a);
     drawFace(g, cr, L.rig, { ...v, blinking: isBlinking(w, cr), frame: o.frame, t: o.realT, age: age - LOOK.eyesAfter, lid: o.foe ? '#3A3036' : lidColor(c, cr.head.kind === 'room' && rooms.length > 0), ink: line });
+    if (L.marks.length) {
+      const R = Math.max(18, Math.min(60, hv.r));
+      for (const m of L.marks) {
+        g.save();
+        g.translate(v.x, v.y);
+        g.rotate(v.angle);
+        roadMark(g, m.kind, R, v.er, w.t - m.at, o.realT);
+        g.restore();
+      }
+    }
   }
 
   private wash(g: Ctx, cr: Creature, rooms: RoomPart[], path: Path2D, c: Crayon, age: number, a: number) {
@@ -601,6 +622,166 @@ function pair(er: number): EyeView[] {
 export function restMood(cr: Creature): Mood {
   const t = cr.temper;
   return t === 'proud' ? 'proud' : t === 'sleepy' ? 'sleepy' : t === 'jumpy' ? 'worried' : t === 'grumpy' ? 'determined' : 'calm';
+}
+
+/** `R` the head's radius, `er` an eye's, at the middle between the eyes. */
+function roadMark(g: Ctx, kind: Mark, R: number, er: number, age: number, t: number) {
+  if (kind === 'soot') {
+    // a black face that wears off to a few smudges
+    const k = 0.3 + 0.5 * Math.max(0, 1 - age / 5);
+    g.fillStyle = `rgba(38,32,44,${k})`;
+    for (const [x, y, r, q] of [[-0.62, 0.2, 0.34, 1], [0.58, -0.22, 0.4, 2], [0.1, 0.62, 0.3, 3], [-0.2, -0.6, 0.3, 4]]) {
+      g.beginPath();
+      for (let i = 0; i <= 10; i++) {
+        const a = (i / 10) * Math.PI * 2,
+          rr = R * r * (1 + 0.3 * hashNoise(i % 10, q, 12));
+        i ? g.lineTo(x * R + Math.cos(a) * rr, y * R + Math.sin(a) * rr * 0.8) : g.moveTo(x * R + Math.cos(a) * rr, y * R + Math.sin(a) * rr * 0.8);
+      }
+      g.fill();
+    }
+    if (age < 4)
+      for (let k = 0; k < 3; k++) {
+        const u = (t * 0.6 + k / 3) % 1;
+        g.fillStyle = `rgba(110,102,118,${0.55 * (1 - u) * (1 - age / 4)})`;
+        g.beginPath();
+        g.arc(Math.sin(u * 7 + k * 2) * 10, -R * 0.9 - u * 70, 5 + 9 * u, 0, 7);
+        g.fill();
+      }
+  } else if (kind === 'nope') {
+    const s = age < 0.12 ? 1.8 - 6.6 * age : 1;
+    g.translate(R * 0.1, -er * 1.1 - R * 0.36);
+    g.rotate(-0.16);
+    g.scale(s, s);
+    const f = Math.max(17, R * 0.62);
+    g.font = `${f}px "Gochi Hand", cursive`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const W = g.measureText('NOPE').width / 2 + f * 0.22;
+    g.fillStyle = 'rgba(255,255,255,.8)';
+    g.strokeStyle = '#E23B2E';
+    g.lineWidth = Math.max(2.4, f * 0.11);
+    g.beginPath();
+    g.roundRect(-W, -f * 0.55, W * 2, f * 1.1, 4);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#E23B2E';
+    g.fillText('NOPE', 0, f * 0.05);
+  } else if (kind === 'bump') {
+    const up = Math.min(1, age / 0.35),
+      h = R * 0.62 * (1 - Math.pow(1 - up, 3)) * (1 + 0.06 * Math.sin(t * 5));
+    g.translate(R * 0.22, -R * 0.82);
+    g.fillStyle = '#F28C8C';
+    g.strokeStyle = '#1E1E22';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(-R * 0.3, 0);
+    g.bezierCurveTo(-R * 0.34, -h * 1.25, R * 0.34, -h * 1.25, R * 0.3, 0);
+    g.fill();
+    g.stroke();
+    if (age < 5)
+      for (let k = 0; k < 3; k++) {
+        const a = t * 4 + (k * Math.PI * 2) / 3;
+        star(g, Math.cos(a) * R * 0.7, -h - 8 + Math.sin(a) * 6, 6);
+      }
+  } else if (kind === 'shades') {
+    const s = age < 0.18 ? -40 * (1 - age / 0.18) : 0;
+    const e = Math.max(9, er * 1.25);
+    g.translate(0, s);
+    g.strokeStyle = '#1E1E22';
+    g.lineWidth = Math.max(3, e * 0.28);
+    g.beginPath();
+    g.moveTo(-e * 2.3, -e * 0.5);
+    g.lineTo(e * 2.3, -e * 0.5);
+    g.stroke();
+    for (const q of [-1, 1]) {
+      g.fillStyle = '#1E1E22';
+      g.beginPath();
+      g.roundRect(q * e * 1.12 - e, -e * 0.7, e * 2, e * 1.5, [e * 0.2, e * 0.2, e * 0.75, e * 0.75]);
+      g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.75)';
+      g.lineWidth = e * 0.18;
+      g.beginPath();
+      g.moveTo(q * e * 1.12 - e * 0.45, e * 0.2);
+      g.lineTo(q * e * 1.12 + e * 0.05, -e * 0.4);
+      g.stroke();
+    }
+  } else if (kind === 'bowl') {
+    const r = R * 1.28 * Math.min(1, 0.6 + age * 3);
+    g.fillStyle = 'rgba(140,205,245,.34)';
+    g.beginPath();
+    g.arc(0, 0, r, Math.PI * 0.02, Math.PI * 0.98);
+    g.fill();
+    g.beginPath();
+    for (let k = 0; k <= 16; k++) g.lineTo(-r + (k / 16) * r * 2, -r * 0.3 + Math.sin(k * 0.9 + t * 3) * 2);
+    g.arc(0, 0, r, 0, Math.PI);
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.95)';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(0, 0, r, -Math.PI * 0.36, Math.PI * 1.36);
+    g.stroke();
+    g.strokeStyle = '#1E1E22';
+    g.lineWidth = 2;
+    g.stroke();
+    g.strokeStyle = '#fff';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.arc(0, 0, r * 0.84, Math.PI * 1.02, Math.PI * 1.25);
+    g.stroke();
+  } else if (kind === 'crown') {
+    const w = R * 0.62,
+      h = R * 0.6;
+    g.translate(R * 0.04, -R * 0.84 - (age < 0.2 ? 50 * (1 - age / 0.2) : 0));
+    g.rotate(0.08);
+    g.fillStyle = '#F2C230';
+    g.strokeStyle = '#1E1E22';
+    g.lineWidth = 3;
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(-w, 0);
+    g.lineTo(-w * 1.1, -h);
+    g.lineTo(-w * 0.45, -h * 0.5);
+    g.lineTo(0, -h * 1.25);
+    g.lineTo(w * 0.45, -h * 0.5);
+    g.lineTo(w * 1.1, -h);
+    g.lineTo(w, 0);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#E8508A';
+    for (const x of [-0.5, 0, 0.5]) g.beginPath(), g.arc(x * w, -h * 0.2, R * 0.07, 0, 7), g.fill();
+  } else {
+    g.translate(R * 0.05, -R * 0.86);
+    g.rotate(0.14);
+    g.fillStyle = '#F2C230';
+    g.strokeStyle = '#1E1E22';
+    g.lineWidth = 3;
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(-R * 0.36, 2);
+    g.lineTo(0, -R * 0.95);
+    g.lineTo(R * 0.36, 2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#E8508A';
+    for (const [x, y] of [[-0.1, 0.2], [0.1, 0.42], [-0.02, 0.62]]) g.beginPath(), g.arc(x * R, -R * y, R * 0.075, 0, 7), g.fill();
+    star(g, 0, -R * 0.98, R * 0.2);
+  }
+}
+function star(g: Ctx, x: number, y: number, r: number) {
+  g.fillStyle = '#F2C230';
+  g.strokeStyle = '#1E1E22';
+  g.lineWidth = 1.6;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2,
+      q = i % 2 ? r * 0.45 : r;
+    i ? g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q) : g.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
+  }
+  g.closePath();
+  g.fill();
+  g.stroke();
 }
 
 /** A sticking plaster. */

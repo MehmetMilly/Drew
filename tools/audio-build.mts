@@ -97,7 +97,15 @@ const POOL: Record<string, { cuts: Cut[]; db: number; win?: number }> = {
   gull: { db: -22, cuts: [['gull_a', 0, 0.72], ['gull_a', 1.14, 1.62], ['gull_a', 1.96, 2.4]] },
   owl: { db: -22, cuts: [['owl_a', 0.1, 0.78], ['owl_a', 1.48, 2.7]] },
   wood: { db: -22, cuts: [['wood_a', 0, 1.25]] },
+  // the big surprises
+  meow: { db: -14, cuts: [['meow_a', 0, 0.75], ['meow_b', 0.1, 1.05]] },
+  purr: { db: -20, cuts: [['purr_a', 0.2, 2.4]] },
+  sneeze: { db: -11, cuts: [['sneeze_b', 0, 2.62]] },
+  herd: { db: -15, cuts: [['herd_b', 0, 2.85]] },
+  swat: { db: -12, cuts: [['swat_a', 0, 1.35]] },
+  shimmer: { db: -18, cuts: [['moon_a', 0.15, 4.2]] },
 };
+const BIG = ['meow', 'purr', 'sneeze', 'herd', 'swat', 'shimmer'];
 /** Seamless loops: [file, seconds, high-pass, dB]. */
 const LOOP: Record<string, [string, number, number, number]> = {
   rub: ['eraser_c', 5, 150, -18],
@@ -233,7 +241,7 @@ jobs.push(
 );
 // one-shots: the ones needed in the first second travel apart from the rest
 const FIRST = ['bloom', 'tap', 'flip', 'slap'];
-for (const [file, keys] of [['fx0', FIRST], ['fx1', Object.keys(POOL).filter((k) => !FIRST.includes(k) && !['bird', 'gull', 'owl', 'wood'].includes(k))], ['wild', ['bird', 'gull', 'owl', 'wood']]] as const)
+for (const [file, keys] of [['fx0', FIRST], ['fx1', Object.keys(POOL).filter((k) => !FIRST.includes(k) && !['bird', 'gull', 'owl', 'wood', ...BIG].includes(k))], ['fx2', BIG], ['wild', ['bird', 'gull', 'owl', 'wood']]] as const)
   jobs.push(
     sprite(
       file,

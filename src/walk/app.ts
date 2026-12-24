@@ -1,12 +1,13 @@
 // The app: Home and the walk on one screen, and the paper on top of them.
 import { attachPen } from '../input/pen';
 import { crayon, CRAYONS, crayonById } from '../render/crayons';
-import { CLIP, META } from '../tuning';
+import { CLIP, META, WALK } from '../tuning';
 import { OPENINGS, secondWind, type Friend } from '../sim/walk';
+import { BIGS, type BigKind } from '../sim/big';
 import { guyCentre } from '../sim/littleguy';
 import { openBook } from './book';
 import { openBox } from './box';
-import { clipCard, dareCard, doodleCard, foughtCard, letterCard, overCard, pauseCard, settingsCard } from './cards';
+import { clipCard, dareCard, doodleCard, foughtCard, letterCard, overCard, pauseCard, settingsCard, stripCard } from './cards';
 import { dareLink, dareWords, SITE, takeDare, type Dare } from './dares';
 import { HOUSE_NAMES, houseLevel } from './cottage';
 import { Recorder, type Segment } from './clip';
@@ -18,6 +19,9 @@ import { fit, HomePage } from './homepage';
 import { letter } from './letters';
 import { placeAt, PLACES, startPlace } from './scenery';
 import { Screen } from './screen';
+import { Album } from './album';
+import { pictureAt } from './exit';
+import { ending, verdict } from './says';
 import { shop } from './shop';
 import { addStubs, crayonBox, dayNumber, guideCrayon, inkOf, keep, newId, packInk, save, settle, today, type Doodle } from './store';
 import { strangers } from './strangers';
@@ -54,9 +58,14 @@ export class App {
   private song = 0;
   private wiping = false;
   private rec: Recorder;
+  private album: Album;
+  /** how it ended, in a few words: the same ones on the card, the strip and the clip */
+  private why = '';
   /** the stretches of this run worth keeping */
   private bits: Segment[] = [];
   private clipping: Promise<Blob | null> | null = null;
+  /** when the first line of this run was begun, on the recorder's clock */
+  private penFrom = -1;
 
   constructor(sky: HTMLCanvasElement, page: HTMLCanvasElement, private ui: HTMLElement) {
     this.screen = new Screen(sky, page);
@@ -69,16 +78,34 @@ export class App {
       born: (first) => {
         buzz(first ? 'born' : 'tap');
         if (first) this.underWay();
-        if (first && this.rec.running) this.bit(this.rec.now - CLIP.birthBefore, this.rec.now + CLIP.birthAfter);
+        const d = this.game.cast[this.game.cast.length - 1];
+        if (first && d) this.album.born(`This is ${d.name}. ${d.label ? cap(verdict(d.label, d.p, 0)) : 'Nobody knows what it is.'}`, this.last);
+        if (first && this.rec.running) {
+          const now = this.rec.now;
+          if (this.penFrom >= 0) this.bit(Math.max(this.penFrom - 0.15, now - CLIP.penMost), now - 0.05, CLIP.penSpeed);
+          this.bit(now - (this.penFrom >= 0 ? 0.05 : CLIP.birthBefore), now + CLIP.birthAfter);
+        }
+      },
+      gone: (cause, leaves) => {
+        this.why = ending(cause, Math.random());
+        this.album.over(`${cap(this.why)}.`, this.last, leaves, pictureAt(cause));
       },
       over: (r) => this.over(r),
       sound: (e, w) => {
         ear.on.event(e, w);
+        if (this.mode === 'walk') this.album.event(e, this.last);
         if (e.type === 'guyDied' || e.type === 'out') this.bit(this.rec.now - CLIP.endBefore, this.rec.now + CLIP.endAfter);
-        if (e.type === 'boom' || e.type === 'guyDied') buzz('boom');
+        if (e.type === 'big') {
+          S.bigs++, keep();
+          this.bit(this.rec.now + CLIP.bigFrom[e.text as BigKind], this.rec.now + CLIP.bigTo[e.text as BigKind]);
+        }
+        if (e.type === 'boom' || e.type === 'guyDied' || e.type === 'swat' || e.type === 'choo') buzz('boom');
         else if (e.type === 'shatter' || e.type === 'stamp') buzz('knock');
       },
-      pen: (v) => ear.on.pen(v),
+      pen: (v) => {
+        if (this.penFrom < 0) this.penFrom = this.rec.now;
+        ear.on.pen(v);
+      },
       dry: () => ear.on.dry(),
       frame: (w, scale) => {
         const g = w.guy;
@@ -88,8 +115,15 @@ export class App {
       },
       guess: (s) => guess(s),
       granted: (t) => this.granted(t),
+      gag: (label, g) => {
+        if (g.ring) ear.on.ui(g.ring);
+        buzz('tap');
+        const S = save();
+        if (!S.tricks.includes(label)) S.tricks.push(label), keep();
+      },
       fought: (won, mine, bonks) => this.fought(won, mine, bonks),
     });
+    this.album = new Album(this.screen, this.game);
     this.game.taught = new Set(S.taught);
     this.game.onTaught = (k) => (S.taught.push(k), keep());
     this.home = new HomePage(this.screen, {
@@ -100,7 +134,10 @@ export class App {
       voice: (cr, mood) => ear.on.voice(cr, mood),
       frame: (w) => ear.on.frame(w, 1, { scene: this.mode === 'band' ? 'band' : 'home', place: 0, drawing: false, paused: false, danger: 0, riding: false }),
     });
-    this.home.onBandTap = (id) => id !== null && this.band && (this.band.toggle(id) ? ear.on.ui('pluck') : ear.on.ui('nope'));
+    this.home.onBandTap = (id) => {
+      if (id === null || !this.band || !this.home.band?.players.some((p) => p.id === id)) return;
+      if (this.band.solo(id)) ear.on.ui('pluck'), buzz('tap');
+    };
 
     this.hud.append(this.metresEl, this.wishEl, button({ icon: 'pause', cls: 'icon pause', aria: 'Pause', tap: () => this.pause() }), this.placeEl);
     this.buildDash();
@@ -183,13 +220,16 @@ export class App {
     const dt = Math.min(0.1, Math.max(0, now - this.last));
     this.last = now;
     const t0 = performance.now();
+    this.screen.begin();
     if (this.atHome) {
       this.band?.frame();
       if (this.home.band && this.band) this.home.band.beat = this.band.beat;
       this.home.frame(now, dt);
+      if (this.mode === 'band' && this.screen.easy) this.rec.frame();
     } else {
       this.game.frame(now, dt);
-      if (this.screen.easy || this.game.drawing) this.rec.frame();
+      if (this.screen.easy || this.game.drawing) this.rec.frame(this.game.drawing);
+      this.album.frame(now);
     }
     this.screen.adapt(performance.now() - t0);
     this.ui.classList.toggle('night', placeAt(this.atHome ? 0 : this.game.view.x + 200).a.night);
@@ -233,14 +273,15 @@ export class App {
 
   // ---------------------------------------------------------------------- clips
 
-  private bit(from: number, to: number) {
+  private bit(from: number, to: number, speed = 1) {
     if (!this.rec.running) return;
-    this.bits.push([from, to]);
+    this.bits.push([from, to, speed]);
     this.rec.hold(from, to);
   }
 
   private roll() {
     this.bits = [];
+    this.penFrom = -1;
     this.clipping = null;
     this.rec.over = (g) => {
       if (this.mode !== 'walk' || this.game.idle) return;
@@ -273,13 +314,7 @@ export class App {
         clipCard(document.body, file, {
           share: async () => {
             const r = await share({ text: t.share, file });
-            if (r === 'failed') {
-              const a = document.createElement('a');
-              a.href = URL.createObjectURL(file);
-              a.download = file.name;
-              a.click();
-              this.toast('saved to your downloads');
-            }
+            if (r === 'failed') this.download(file);
           },
         });
       });
@@ -304,6 +339,7 @@ export class App {
       const day = today();
       if (!S.wish || S.guide[S.wish]) S.wish = S.day.last !== day ? thingOfDay(dayNumber()) : nextWish(S.guide, n, null);
     }
+    this.game.novice = !n;
     this.game.wish = n > 0 ? (S.wish ??= nextWish(S.guide, n, null)) : null;
     keep();
     this.game.start(
@@ -312,11 +348,13 @@ export class App {
         friends: this.lost(),
         best: S.best,
         graves: S.graves,
+        bigs: BIGS.map((_, k) => BIGS[(k + S.bigs) % BIGS.length]),
         opening: n > 1 ? OPENINGS[Math.floor(Math.random() * OPENINGS.length)].slice() : undefined,
       },
       with_ && this.companion(with_),
     );
     this.roll();
+    this.album.start();
     ear.on.scene(this.game.world, 'walk');
     this.hud.classList.add('off');
     this.metresEl.firstChild!.textContent = '0';
@@ -363,7 +401,6 @@ export class App {
 
   private sayWish() {
     this.wishEl.textContent = '';
-    if (this.game.wish) this.wishEl.append(icon('star', 21), ` ${aThing(this.game.wish)}`);
   }
 
   private granted(thing: string) {
@@ -377,6 +414,7 @@ export class App {
     this.wishEl.classList.add('done');
     this.wishEl.textContent = '';
     this.wishEl.append(icon('star', 21), ` ${aThing(thing)}!`);
+    setTimeout(() => (this.wishEl.classList.remove('done'), (this.wishEl.textContent = '')), 4500);
     const at = this.game.metresNow;
     this.nextWishAt = at + META.wishGap;
   }
@@ -396,7 +434,7 @@ export class App {
       this.game.wish = S.wish = nextWish(S.guide, S.walks, null);
       this.wishEl.classList.remove('done');
       this.sayWish();
-      this.game.guySays(`${aThing(S.wish)}?`);
+      this.game.wishNow();
       keep();
     }
   }
@@ -432,6 +470,7 @@ export class App {
     if (firstTime) S.walks++;
     S.metres += gained;
     const best = r.metres > S.best;
+    const near = best ? '' : this.nearly(r, S.best);
     if (best) S.best = r.metres;
     const day = today();
     if (S.day.last !== day) S.day = { last: day, streak: S.day.streak + 1, walked: true, best: r.metres };
@@ -453,7 +492,10 @@ export class App {
     const sheet = overCard(this.sheets, { ...r, best }, new Set(this.staying.keys()), won, stubsWas, {
       again: () => this.wipe(() => this.setOff(null)),
       home: () => this.wipe(() => this.goHome([...this.staying.values()])),
-      clip: r.metres < 5 ? null : this.cutClip(this.walkCard(r)),
+      send: this.sender(r),
+      why: this.why || r.cause,
+      near,
+      film: this.album.film(),
       wind: label ? { label, go: () => void this.wind() } : null,
       toggle: (d, stay) => (stay ? this.moveIn(d) : this.moveOut(d)),
       found,
@@ -464,10 +506,51 @@ export class App {
     if (won.length) setTimeout(() => ear.on.ui('unlock'), 800);
   }
 
+  /** What he nearly managed. */
+  private nearly(r: RunEnd, bestWas: number): string {
+    const to = 100 - (r.metres % 100);
+    if (r.metres > 60 && r.metres % 1000 > 930) return `${1000 - (r.metres % 1000)} m from a house`;
+    if (bestWas > 30 && r.metres <= bestWas && bestWas - r.metres <= Math.max(6, bestWas * 0.12)) return bestWas === r.metres ? 'exactly your best. exactly.' : `${bestWas - r.metres} m short of your best`;
+    if (r.metres > 20 && to <= 18) return `${to} m from ${placeAt((Math.floor(r.metres / 100) + 1) * 100 * WALK.metre + 50).a.name}`;
+    const wish = this.game.wish;
+    if (wish && r.cast.length > 1) return `nobody drew ${aThing(wish)}`;
+    if (r.rescued.length) return r.rescued.length === 1 ? 'one new friend' : `${r.rescued.length} new friends`;
+    const many = r.cast.filter((d) => !d.home).length;
+    return many > 2 ? `${many} drawings later` : '';
+  }
+
   private walkCard(r: RunEnd): CardText {
     const star = r.cast.find((d) => d.wished) ?? r.cast.find((d) => d.somebody) ?? r.cast[0];
     const what = star?.label && star.p > META.sure ? aThing(star.label) : 'whatever this is';
     return { star: star ?? null, title: star?.name ?? 'Nobody', sub: what, big: `${r.metres} m`, share: `${star?.name ?? 'It'}, ${what}, made it ${r.metres} m. Drawn in Drew: ${SITE}` };
+  }
+
+  /** The way to show somebody: the strip at once, the film if there is one. */
+  private sender(r: RunEnd): (() => void) | null {
+    const card = this.walkCard(r);
+    const film = r.metres < 5 ? null : this.cutClip(card);
+    return () => {
+      const pic = this.album.strip({ title: 'Drew', big: card.big, sub: `${card.title}, ${card.sub}`, site: SITE.replace(/^https:\/\/|\/$/g, '') });
+      if (!pic) return film?.();
+      stripCard(document.body, pic, {
+        film,
+        share: () =>
+          pic.toBlob(async (b) => {
+            if (!b) return;
+            const file = new File([b], 'drew.png', { type: 'image/png' });
+            if ((await share({ text: card.share, file })) === 'failed') this.download(file);
+          }, 'image/png'),
+      });
+    };
+  }
+
+  private download(file: File) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    this.toast('saved to your downloads');
   }
 
   private async wind() {
@@ -553,7 +636,7 @@ export class App {
       button({ icon: 'band', label: 'band', cls: 'side', aria: 'Play as a band', size: 42, tap: () => this.startBand() }),
     ]);
     this.dash.append(top, this.statEl, low);
-    this.bandBar.append(button({ icon: 'close', cls: 'btn round', aria: 'Stop the band', tap: () => this.endBand() }), button({ icon: 'again', label: 'next song', cls: 'btn main', tap: () => this.nextSong() }));
+    this.bandBar.append(button({ icon: 'close', cls: 'btn round', aria: 'Stop the band', tap: () => this.endBand() }), button({ icon: 'again', label: 'next song', cls: 'btn main', tap: () => this.nextSong() }), button({ icon: 'clip', cls: 'btn round', aria: 'Film the band', tap: () => this.filmBand() }), this.songEl);
   }
 
   private meet(d: Doodle) {
@@ -593,8 +676,8 @@ export class App {
     });
   }
 
-  private async send(d: Doodle, beat = '') {
-    const r = await share({ text: dareWords(d, beat), url: dareLink(d, beat) });
+  private async send(d: Doodle, beat = '', lostTo = '') {
+    const r = await share({ text: dareWords(d, beat, lostTo), url: dareLink(d, beat) });
     if (r === 'copied') this.toast('link copied. now paste it to a friend');
     else if (r === 'failed') return this.toast('this browser cannot share');
     else if (r === 'no') return;
@@ -629,11 +712,11 @@ export class App {
       foe = this.foe!;
     this.mode = 'over';
     this.leave.classList.add('off');
-    let own: Doodle | undefined;
+    const id = newId();
+    const own: Doodle = { id, name: mine.name, ink: packInk(mine.strokes), color: mine.color, label: mine.label, p: mine.p, born: today(), walks: 0, metres: 0, scars: mine.scars, temper: mine.temper, wins: won ? 1 : 0 };
     if (won) {
       S.duels.won++;
-      const id = newId();
-      settle((own = { id, name: mine.name, ink: packInk(mine.strokes), color: mine.color, label: mine.label, p: mine.p, born: today(), walks: 0, metres: 0, scars: mine.scars, temper: mine.temper, wins: 1 }));
+      settle(own);
       this.fresh.push(id);
     } else S.duels.lost++;
     // somebody else's doodle, beaten: it lives here now
@@ -652,8 +735,9 @@ export class App {
     foughtCard(this.sheets, { won, mine, foe, bonks, movesIn }, {
       again: () => this.wipe(() => this.ring(foe)),
       home: () => this.wipe(() => this.goHome()),
-      send: () => own && void this.send(own, foe.name),
-      clip: this.cutClip({ star: won ? mine : foe, title: won ? mine.name : foe.name, sub: `pushed ${won ? foe.name : mine.name} off the page`, big: bonks === 1 ? '1 bonk' : `${bonks} bonks`, share: `${won ? mine.name : foe.name} pushed ${won ? foe.name : mine.name} off the page. Drawn in Drew: ${SITE}` }),
+      send: () => void (won ? this.send(own, foe.name) : this.send(own, '', foe.name)),
+      revenge: stranger,
+      clip: this.cutClip({ star: won ? mine : foe, title: won ? mine.name : foe.name, sub: `pushed ${won ? foe.name : mine.name} off the page`, big: bonks === 1 ? '1 bonk' : `${bonks} bonks`, ask: `can yours beat ${won ? mine.name : foe.name}?`, share: `${won ? mine.name : foe.name} pushed ${won ? foe.name : mine.name} off the page. Drawn in Drew: ${SITE}` }),
     });
   }
 
@@ -691,15 +775,60 @@ export class App {
     this.dash.classList.add('off');
     this.bandBar.classList.remove('off');
     ear.on.scene(this.home.world, 'band');
+    this.bits = [];
+    this.rec.start();
     this.home.gather();
     setTimeout(() => this.mode === 'band' && this.play(), 900);
   }
   private play() {
     if (!this.home.band) return;
     this.band?.stop();
-    this.band = ear.band?.(this.home.band.players, (id, s, midi) => this.home.note(id, s, midi), this.song) ?? null;
+    clearTimeout(this.encore);
+    this.home.spotlight(null);
+    this.band =
+      ear.band?.(this.home.band.players, (id, s, midi) => this.home.note(id, s, midi), this.song, (what, id) => {
+        if (this.mode !== 'band') return;
+        if (what === 'solo') this.home.spotlight(id);
+        else if (what === 'over') this.encore = window.setTimeout(() => this.mode === 'band' && this.nextSong(), 600);
+        else {
+          if (what === 'bow') ear.on.ui('best');
+          this.home.finale(what, id ?? -1);
+        }
+      }) ?? null;
     this.band?.start();
+    this.songEl.textContent = this.band?.name ?? '';
+    this.songEl.classList.remove('in');
+    void this.songEl.offsetWidth;
+    this.songEl.classList.add('in');
   }
+  private encore = 0;
+  private songEl = el('div', 'song');
+
+  /** The last few seconds of the band, or the next few if it has only just begun. */
+  private filmBand() {
+    const B = this.home.band;
+    if (!B || !this.rec.running) return this.toast('no camera on this phone');
+    if (this.filming) return;
+    this.filming = true;
+    const now = this.rec.now;
+    const from = Math.max(0.1, now - 9),
+      to = Math.max(now, from + 8);
+    this.bits = [];
+    this.bit(from, to);
+    const solo = this.home.solo?.id;
+    const who = B.players.map((p) => this.home.who.get(p.id)).filter((d) => !!d);
+    const star = (solo !== undefined && this.home.who.get(solo)) || who[0]!;
+    const n = who.length;
+    if (to > now + 0.5) this.toast('filming...');
+    const name = n > 2 ? `${star.name} and the other ${n - 1}` : n > 1 ? `${star.name} and friend` : star.name;
+    const play = this.cutClip({ star: { ...star, strokes: inkOf(star) }, title: name, sub: 'live from the hill behind the house', big: this.band?.name ?? 'the band', ask: 'what would yours play?', share: `I drew them. Now they are in a band: ${SITE}` });
+    play?.();
+    void this.clipping?.finally(() => {
+      this.filming = false;
+      if (this.mode === 'band') (this.bits = []), this.rec.start();
+    });
+  }
+  private filming = false;
   private nextSong() {
     this.song = (this.song + 1) % Math.max(1, this.band?.songs ?? 1);
     this.play();
@@ -707,6 +836,8 @@ export class App {
   private endBand() {
     this.band?.stop();
     this.band = null;
+    clearTimeout(this.encore);
+    if (!this.filming) this.rec.stop();
     this.home.endBand();
     this.mode = 'home';
     this.bandBar.classList.add('off');
@@ -714,3 +845,5 @@ export class App {
     ear.on.scene(this.home.world, 'home');
   }
 }
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

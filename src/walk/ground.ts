@@ -407,6 +407,7 @@ function pickup(g: Ctx, w: World, p: Pickup, t: number) {
   const bob = Math.sin(t * 2.6 + p.x) * 5;
   g.save();
   g.translate(p.x, p.y + bob);
+  if (p.to !== undefined) parachute(g, t, p.x);
   const s = p.taken >= 0 ? 1 + gone * 3 : 1;
   g.globalAlpha = p.taken >= 0 ? 1 - gone / 0.25 : 1;
   g.scale(s, s);
@@ -459,6 +460,36 @@ function pickup(g: Ctx, w: World, p: Pickup, t: number) {
     g.rotate(-0.7);
     crayonShape(g, 46, 13, c.fill, c.deep);
   }
+  g.restore();
+}
+
+/** A hankie on four strings, for things that fall out of the sky. */
+function parachute(g: Ctx, t: number, seed: number) {
+  g.save();
+  g.rotate(Math.sin(t * 2.3 + seed) * 0.14);
+  g.strokeStyle = '#1B1B1F';
+  g.lineWidth = 2;
+  g.beginPath();
+  for (const x of [-34, -12, 12, 34]) g.moveTo(0, -18), g.lineTo(x, -62);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(-38, -60);
+  g.bezierCurveTo(-36, -104, 36, -104, 38, -60);
+  g.quadraticCurveTo(26, -68, 13, -60);
+  g.quadraticCurveTo(0, -68, -13, -60);
+  g.quadraticCurveTo(-26, -68, -38, -60);
+  g.closePath();
+  g.fillStyle = '#FFFFFF';
+  g.fill();
+  g.lineWidth = 3;
+  g.stroke();
+  g.fillStyle = '#F2C230';
+  g.beginPath();
+  g.moveTo(-13, -61);
+  g.quadraticCurveTo(-16, -84, 0, -93);
+  g.quadraticCurveTo(16, -84, 13, -61);
+  g.quadraticCurveTo(0, -68, -13, -61);
+  g.fill();
   g.restore();
 }
 

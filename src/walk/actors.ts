@@ -565,6 +565,20 @@ export function drawEraser(g: Ctx, R: WalkRun, v: View, t: number, eye: { x: num
   return { x: E.x, y: y + (u > 0 ? 150 : -150) * 0.6 };
 }
 
+/** Off the screen but not gone: it looks round the edge, further the nearer it is. The first time
+ *  it only says hello: a face, a rubbed-out flower, and away again. */
+export function leanIn(g: Ctx, R: WalkRun, v: View, t: number, hello: number, eye: { x: number; y: number }, ground: number) {
+  if (R.overAt >= 0) return null;
+  const off = v.x - 260 - R.eraser.x;
+  const near = R.eraser.awakeAt < 0 ? 0 : clamp(1 - off / 190, 0, 1);
+  const hi = hello >= 0 && hello < 2.7 ? Math.min(1, hello * 2.6, (2.7 - hello) * 3) : 0;
+  const show = Math.max(near * 0.62, hi * (0.92 + 0.04 * Math.sin(t * 9)));
+  if (show < 0.02) return null;
+  const y = ground - 190 + Math.sin(t * (hi ? 3 : 2.6)) * 26;
+  eraserAt(g, v.x - 112 + show * 118, y, 0.12 + 0.05 * Math.sin(t * 5), 0.94, 1, eye);
+  return show > 0.4 ? { x: v.x + 26, y: ground - 20 } : null;
+}
+
 /** Two small ones nibble at the ends of the scrap in a dare. */
 export function drawNibblers(g: Ctx, D: DuelRun, t: number, now: number, base: number) {
   const since = now - D.at - DUEL.crumbAfter + 1.1;
@@ -581,7 +595,7 @@ export function drawNibblers(g: Ctx, D: DuelRun, t: number, now: number, base: n
   }
 }
 
-export function eraserAt(g: Ctx, x: number, y: number, rot: number, k: number, flip: number, eye: { x: number; y: number }) {
+export function eraserAt(g: Ctx, x: number, y: number, rot: number, k: number, flip: number, eye: { x: number; y: number }, scared = false) {
   const H = 300,
     W = 158;
   g.save();
@@ -629,6 +643,19 @@ export function eraserAt(g: Ctx, x: number, y: number, rot: number, k: number, f
   const dx = (eye.x - x) * flip,
     dy = eye.y - (y - 70 * k),
     d = Math.hypot(dx, dy) || 1;
+  if (scared) {
+    // it has seen the cat
+    eyes(g, 8, -78, 27, 33, [(dx / d) * 0.9, (dy / d) * 0.9], 0);
+    g.fillStyle = INK;
+    g.beginPath();
+    g.ellipse(10, -14, 17, 21, 0, 0, TAU);
+    g.fill();
+    g.fillStyle = '#E5647E';
+    g.beginPath();
+    g.ellipse(10, -3, 10, 8, 0, 0, TAU);
+    g.fill();
+    return g.restore();
+  }
   const near = clamp(1 - dx / 420, 0, 1);
   eyes(g, 8, -74, 24, 31, [dx / d, dy / d], 0.35 + near * 0.6, 0.34 - near * 0.3);
   // mouth: a flat line that becomes a grin as it closes in

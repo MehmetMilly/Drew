@@ -682,6 +682,14 @@ export const WALK = {
   // the last gasp: with the Eraser on its heels it always makes it, but leaves a piece behind
   gasps: 2, // times per walk; after that it only gets as far as its legs carry it
   gaspCost: 0.2, // share of the body the Eraser gets
+  // the big surprises (sim/big.ts)
+  bigFirst: 60, // m before the first may come (plus up to 50, different every walk)
+  bigEvery: 300, // m between them
+  swatBack: 620, // px a cat knocks the Eraser back...
+  swatT: 9, // ...and s before it has found its way again
+  moonG: 0.4, // × gravity
+  rainDrops: 8, // things that fall
+  rainSpeed: 330, // px/s
   // drawing in time
   boost: 1.35, // × pace after a drawing got them over something...
   boostT: 1.6, // s
@@ -704,8 +712,8 @@ export const WALK = {
   eraserWake: 260, // px he walks before it appears
   // the party
   partyMax: 6,
-  follow: 34, // px between followers
-  trail: 300, // px: the furthest back a follower is meant to be
+  follow: 12, // px between followers, who may overlap a little
+  trail: 230, // px: the furthest back a follower is meant to be
   catchUp: 1.7, // × pace of somebody who has fallen behind
   rideSize: 0.72, // whoever is under this × the carrier's size rides along...
   rideMost: 150, // ...if no bigger than this (px)
@@ -734,14 +742,20 @@ export const WALK = {
 
 /** The walk on screen: camera, pen timing. */
 export const WALKVIEW = {
-  width: 510, // world px across a phone
+  width: 520, // world px across a phone when there is something ahead to see
+  close: 420, // ...at least, on an easy stretch
+  fill: 0.43, // ...where his ride takes up this much of the width
+  ahead: 430, // px: trouble this near counts as ahead
+  tail: 250, // px behind him kept in the picture when friends follow
+  talk: 41, // px: size of what they shout
   widest: 800, // ...at most, to fit a big creature or a wide hole
   tall: 860, // world px down a landscape screen
   lead: 0.16, // he stands this far left of the middle (× width)
-  ground: 0.735, // the ground runs this far down the screen
+  ground: 0.775, // the ground runs this far down the screen
   drawTime: 0.03, // speed of time while the pen is down or ink is wet
   dry: 0.62, // s after the last stroke before it wakes
   dryFirst: 0.95, // ...the very first time: people add legs
+  dryQuick: 0.4, // ...a quick scribble in a dare
   firstInk: 3000, // px of line the first creature may use
 };
 
@@ -755,7 +769,14 @@ export const HOME = {
   holdRate: 14, // per s: how fast someone picked up follows the finger...
   holdMax: 1500, // px/s ...at most (and so how hard they can be thrown)
   beatVy: 175, // px/s: a player's hop on its note
-  spacing: 96, // px of page per friend
+  spacing: 34, // px between two friends (they stand in two rows)
+  small: 112, // px: the tallest anyone is on the roof (and a bit more on the line)
+  hill: 112, // px the hill behind stands above the front
+  hillRise: 0.55, // s to climb onto it, or down
+  line: { x: 210, wide: 200, up: 165, sag: 16 }, // the washing line: px past the middle of the page, its length and height over the hill
+  roof: [84, 126, 126, 192, 192, 192], // px up, by how grand the house is
+  talkEvery: 5, // s of quiet between two conversations
+  lean: 0.74, // × the view while two of them talk
   outMax: 14, // friends out at once
   outInk: 560, // particles out at once
   lift: 0.6, // where the ground is on screen while someone's card is open
@@ -794,6 +815,23 @@ export const DUEL = {
   inkMul: 1.2, // the player gets this much of the challenger's ink...
   inkMin: 900, // ...but at least this (px)
   inkMax: 3200,
+  // the quick scribble in the middle of it (src/sim/duel.ts arm)
+  armAt: 2.1, // s after the bell
+  armFor: 3.6, // s of the player's time
+  armInk: 640, // px of line
+  swordMin: 80,
+  swordMax: 170,
+  swordHit: 2.1, // × the knock it gives...
+  swordParry: 0.6, // ...and takes
+  hatSaves: 0.2, // × the knock it takes...
+  hatHit: 1.35, // ...and gives
+  rockMin: 20,
+  rockMax: 42,
+  rockT: 0.62, // s in the air
+  rockHit: 900, // px/s
+  rockDizzy: 1.7, // s before the one it hit fights on
+  gawp: 0.7, // s the other one stares at what was drawn
+  gearUses: { sword: 5, hat: 6, rock: 1 },
   cardGround: 0.5, // where the ground is on screen once the card is up
 };
 
@@ -806,11 +844,28 @@ export const CLIP = {
   keyEvery: 15, // frames between key frames: cuts can only land on those
   memory: 13, // s kept at any time
   low: 0.56, // which part of a tall screen the 9:16 picture shows: 0 its top, 1 its bottom
+  penFps: 11, // frames kept while the pen is down...
+  penSpeed: 3, // ...and how much faster the clip shows them
+  penMost: 7, // s of drawing shown at most, before that
   birthBefore: 0.7, // s of the first birth...
   birthAfter: 2.3,
-  endBefore: 5, // ...and of the end
-  endAfter: 1.7,
+  endBefore: 4.4, // ...and of the end
+  endAfter: 2.5,
   card: 1.8, // s the name card stays
+  // the stretch of each big surprise worth showing, s from its beginning
+  bigFrom: { cat: 0.1, moon: 0.4, sneeze: 0.6, stampede: 0.6, rain: 0.4 },
+  bigTo: { cat: 2.7, moon: 4, sneeze: 3.3, stampede: 9, rain: 3.4 },
+};
+
+/** Pictures taken on a walk (src/walk/album.ts). */
+export const SHOTS = {
+  w: 720,
+  h: 640,
+  fps: 11, // the loop on the end card
+  frames: 32,
+  lw: 300, // its size (px)
+  lh: 330,
+  near: 0.56, // the share of the screen's width it shows
 };
 
 /** What carries over between walks. */

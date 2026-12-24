@@ -139,7 +139,13 @@ function hillTile(p: Place, layer: number): HTMLCanvasElement {
     gr2.addColorStop(0.9, `rgba(${r * 0.6},${gr * 0.6},${b * 0.6},.12)`);
     gr2.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr2;
-    g.fillRect(x - R, y - R, 2 * R, 2 * R);
+    // over the tile's edge and in again on the other side, or the join shows as a straight line
+    for (const d of [-TILE_W, 0, TILE_W]) {
+      g.save();
+      g.translate(d, 0);
+      g.fillRect(x - R, y - R, 2 * R, 2 * R);
+      g.restore();
+    }
   }
   g.globalCompositeOperation = 'source-over';
   tiles.set(key, c);
@@ -351,18 +357,21 @@ export function paintSky(g: Ctx, w: number, h: number, dpr: number, a: Place, b:
       }
     }
     if (p.sun) {
+      // one sun at a time: the old one goes down behind the hills before the next comes up
+      const down = p === a ? Math.min(1, t * 2) : Math.min(1, (1 - t) * 2);
+      if (down >= 1) continue;
       const x = p.sun.x * w,
-        y = p.sun.y * h,
+        y = p.sun.y * h + down * down * (0.72 - p.sun.y) * h,
         R = p.sun.r * dpr;
       const glow = g.createRadialGradient(x, y, R * 0.6, x, y, R * 3.4);
       glow.addColorStop(0, p.sun.color);
       glow.addColorStop(1, p.sun.color + '00');
-      g.globalAlpha = 0.42 * alpha;
+      g.globalAlpha = 0.42 * (1 - down);
       g.fillStyle = glow;
       g.fillRect(x - R * 4, y - R * 4, R * 8, R * 8);
-      for (let k = 0; k < 5; k++) blotch(g, x, y, R * (1.04 - 0.035 * k), p.sun.color, 0.4 * alpha, k);
+      for (let k = 0; k < 5; k++) blotch(g, x, y, R * (1.04 - 0.035 * k), p.sun.color, 0.4, k);
       if (p.sun.moon) {
-        g.globalAlpha = 0.2 * alpha;
+        g.globalAlpha = 0.2;
         g.fillStyle = '#8D84B8';
         for (const [dx, dy, r] of [[-0.3, -0.2, 0.2], [0.25, 0.1, 0.28], [-0.1, 0.45, 0.14]]) g.beginPath(), g.arc(x + dx * R, y + dy * R, r * R, 0, 7), g.fill();
       }

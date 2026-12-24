@@ -7,6 +7,7 @@ import { bigCrayon } from './cards';
 import { portrait } from './portrait';
 import { inkOf, save } from './store';
 import { aThing, CHAPTERS, THINGS } from './things';
+import { gagFor, GAGS } from './knows';
 
 export function openBook(S: Sheets, o: { wish: string | null; ask(thing: string): void }) {
   const guide = save().guide;
@@ -22,6 +23,8 @@ export function openBook(S: Sheets, o: { wish: string | null; ask(thing: string)
     bar.style.setProperty('--c', c.fill);
     count.append(bar, bigCrayon(c.fill, c.deep), el('small', '', `at ${next[0]}`));
   }
+  const tricks = save().tricks.filter((t) => GAGS.includes(t)).length;
+  if (n) count.append(el('div', 'tricks', [icon('star', 20), tricks ? ` ${tricks} of ${GAGS.length} tricks seen` : ' draw one on a walk and see what it does']));
   // pictures are painted as they come into view
   const seen = new IntersectionObserver((es) => {
     for (const e of es)
@@ -43,6 +46,7 @@ export function openBook(S: Sheets, o: { wish: string | null; ask(thing: string)
       const cell = el('button', 'cell' + (g ? ' got' : '') + (o.wish === t ? ' wish' : ''));
       cell.dataset.t = t;
       if (!g) cell.append(el('i', 'blank', ['?']));
+      if (gagFor(t) && save().tricks.includes(t)) cell.append(el('i', 'trick', [icon('star', 22)]));
       cell.append(el('span', '', t));
       if (g) {
         cell.setAttribute('aria-label', `${t}: ${g.name}`);

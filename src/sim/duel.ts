@@ -13,6 +13,7 @@ import { setMood, spawnGuy, thinkGuy } from './littleguy';
 import { blankRun, grounded, hopRange, leap } from './walk';
 import type { Creature } from './creature';
 import type { World } from './world';
+import type { Pt } from './geom';
 
 type Move = 'stalk' | 'windup' | 'charge' | 'back';
 
@@ -37,6 +38,29 @@ export interface DuelRun {
   bonkAt: number;
   bonks: number;
   nextCrumb: number;
+  gear: Gear | null;
+}
+
+export type GearKind = 'sword' | 'hat' | 'rock';
+/** Something scribbled in the middle of the fight, for the player's own. */
+export interface Gear {
+  kind: GearKind;
+  /** the lines themselves: a sword points along +x from its grip at 0,0; a hat stands on 0,0; a rock is centred */
+  strokes: Pt[][];
+  /** sword: its length; hat: its width; rock: its radius */
+  size: number;
+  owner: number;
+  at: number;
+  /** knocks it is still good for */
+  uses: number;
+  /** a rock in the air, or lying about */
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  spin: number;
+  /** a rock that has come to rest */
+  down: boolean;
 }
 
 export interface Challenger {
@@ -70,7 +94,7 @@ export function startDuel(w: World, o: { seed: number; foe: Challenger }) {
   w.gridX = -1000;
   w.guy = spawnGuy(w, -e - 34, WALK.startY);
   w.guy.facing = 1;
-  w.duel = { phase: 'wait', at: 0, x0: -D.half, x1: D.half, foe: -1, winner: -1, fighters: new Map(), bonkAt: -9, bonks: 0, nextCrumb: 0 };
+  w.duel = { phase: 'wait', at: 0, x0: -D.half, x1: D.half, foe: -1, winner: -1, fighters: new Map(), bonkAt: -9, bonks: 0, nextCrumb: 0, gear: null };
   const y = w.land.y(D.foeX);
   const cr = w.addStrokes(o.foe.strokes.map((s) => s.map((p, k) => ({ x: D.foeX + p.x, y: y - 7 + p.y, t: k * 0.01 }))), 1, o.foe.color, true)[0];
   if (!cr) return;
@@ -192,6 +216,128 @@ function motion(w: World, cr: Creature) {
   return { vx: vx / m / h, vy: vy / m / h, m };
 }
 
+/** What a quick scribble is good for: a stick is a sword, a ring is a hat, a knot is a rock. */
+export function gearKind(strokes: Pt[][]): GearKind {
+  let L = 0,
+    x0 = Infinity,
+    x1 = -Infinity,
+    y0 = Infinity,
+    y1 = -Infinity;
+  for (const s of strokes)
+    s.forEach((p, k) => {
+      (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y0 = Math.min(y0, p.y)), (y1 = Math.max(y1, p.y));
+      if (k) L += F.hypot(p.x - s[k - 1].x, p.y - s[k - 1].y);
+    });
+  const d = Math.max(1, F.hypot(x1 - x0, y1 - y0));
+  const long = strokes.reduce((a, s) => (s.length > a.length ? s : a));
+  const ends = F.hypot(long[0].x - long[long.length - 1].x, long[0].y - long[long.length - 1].y);
+  if (L > d * 4.2) return 'rock';
+  if (L > d * 1.9 || (L > d * 1.5 && ends < d * 0.45)) return 'hat';
+  return 'sword';
+}
+
+/** Hand the player's fighter what was just scribbled. */
+export function arm(w: World, strokes: Pt[][]): GearKind | null {
+  const D = w.duel!;
+  const me = alive(w, 0)[0];
+  if (!me || D.phase !== 'fight' || !strokes.some((s) => s.length > 1)) return null;
+  const kind = gearKind(strokes);
+  const all = strokes.flat();
+  let x0 = Infinity,
+    x1 = -Infinity,
+    y0 = Infinity,
+    y1 = -Infinity;
+  for (const p of all) (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (y0 = Math.min(y0, p.y)), (y1 = Math.max(y1, p.y));
+  let map: (p: Pt) => Pt, size: number;
+  if (kind === 'sword') {
+    // the lower or nearer end is the grip
+    const s = strokes.reduce((a, q) => (q.length > a.length ? q : a));
+    let a = s[0],
+      b = s[s.length - 1];
+    if (a.y + a.x * -0.6 < b.y + b.x * -0.6) [a, b] = [b, a];
+    const l = Math.max(1, F.hypot(b.x - a.x, b.y - a.y));
+    size = Math.max(DUEL.swordMin, Math.min(DUEL.swordMax, l));
+    const k = size / l,
+      c = (b.x - a.x) / l,
+      n = (b.y - a.y) / l;
+    map = (p) => ({ x: ((p.x - a.x) * c + (p.y - a.y) * n) * k, y: (-(p.x - a.x) * n + (p.y - a.y) * c) * k });
+  } else {
+    const wide = Math.max(1, x1 - x0),
+      tall = Math.max(1, y1 - y0);
+    size = kind === 'hat' ? wide : Math.max(DUEL.rockMin, Math.min(DUEL.rockMax, Math.max(wide, tall) / 2));
+    const k = kind === 'hat' ? 1 : size / (Math.max(wide, tall) / 2);
+    const cx = (x0 + x1) / 2,
+      cy = kind === 'hat' ? y1 : (y0 + y1) / 2;
+    map = (p) => ({ x: (p.x - cx) * k, y: (p.y - cy) * k });
+  }
+  const c = w.centroid(me);
+  const foe = alive(w, 1)[0];
+  const to = foe ? w.centroid(foe) : { x: c.x + 200, y: c.y };
+  // a rock leaves on a high arc that comes down on the other one
+  const T = DUEL.rockT;
+  const y = c.y - me.stats.h / 2 - 30;
+  D.gear = {
+    kind,
+    size,
+    strokes: strokes.map((s) => s.map(map)),
+    owner: me.id,
+    at: w.t,
+    uses: DUEL.gearUses[kind],
+    x: c.x,
+    y,
+    vx: (to.x - c.x) / T,
+    vy: (to.y - y - 0.5 * w.gravity * T * T) / T,
+    spin: 0,
+    down: false,
+  };
+  me.face.happy = 1.5;
+  // whoever just drew it goes first; the other one has to look at it for a moment
+  D.fighters.set(me.id, { move: 'stalk', until: w.t + (kind === 'rock' ? DUEL.rockT + 0.25 : 0.1), n: D.fighters.get(me.id)?.n ?? 0 });
+  if (foe) {
+    D.fighters.set(foe.id, { move: 'back', until: w.t + DUEL.gawp, n: D.fighters.get(foe.id)?.n ?? 0 });
+    foe.face.surprise = 1;
+  }
+  w.emit({ type: 'arm', text: kind, cr: me.id, x: c.x, y });
+  return kind;
+}
+
+/** The rock flies, lands on somebody, and lies there. */
+function stepRock(w: World, D: DuelRun, G: Gear) {
+  if (G.down) return;
+  const h = WORLD.dt;
+  G.vy += w.gravity * h;
+  G.x += G.vx * h;
+  G.y += G.vy * h;
+  G.spin += (G.vx * h) / 40;
+  const foe = alive(w, 1)[0];
+  if (foe && G.uses) {
+    const P = w.P;
+    const near = foe.ids.find((i) => F.hypot(P.x[i] - G.x, P.y[i] - G.y) < G.size + BODY.radius * 2);
+    if (near !== undefined) {
+      const dir = foe && w.centroid(foe).x >= 0 ? 1 : -1;
+      G.uses = 0;
+      G.vx *= -0.25;
+      G.vy = -330;
+      const s = DUEL.rockHit * (0.7 + 0.3 * (G.size / DUEL.rockMax));
+      shove(w, foe, dir * s, -s * 0.5);
+      foe.leapUntil = w.t + 0.35;
+      foe.face.dizzy = DUEL.rockDizzy;
+      // it needs a moment to find out which way is up
+      D.fighters.set(foe.id, { move: 'back', until: w.t + DUEL.rockDizzy, n: D.fighters.get(foe.id)?.n ?? 0 });
+      foe.face.surprise = 1;
+      D.bonks++;
+      D.bonkAt = w.t;
+      w.emit({ type: 'bonk', x: G.x, y: G.y, v: 950, cr: foe.id });
+      return;
+    }
+  }
+  if (G.y > w.land!.floor(G.x) - G.size && G.vy > 0) {
+    G.uses = 0;
+    G.down = true;
+    w.emit({ type: 'thud', x: G.x, y: G.y });
+  } else if (G.y > WALK.startY + 600) (G.uses = 0), (G.down = true);
+}
+
 /** Where two bodies touch, or null. */
 function contact(w: World, a: Creature, b: Creature): { x: number; y: number } | null {
   const P = w.P;
@@ -206,7 +352,18 @@ function contact(w: World, a: Creature, b: Creature): { x: number; y: number } |
       const d = dx * dx + dy * dy;
       if (d < best) (best = d), (x = (P.x[i] + P.x[j]) / 2), (y = (P.y[i] + P.y[j]) / 2);
     }
-  return isNaN(x) ? null : { x, y };
+  if (isNaN(x)) {
+    // the point of a sword reaches further than its owner
+    const G = w.duel!.gear;
+    if (G?.kind === 'sword' && G.uses && G.owner === a.id) {
+      const c = w.centroid(a),
+        dir = w.centroid(b).x > c.x ? 1 : -1;
+      const tx = c.x + dir * (a.stats.w * 0.35 + G.size * 0.9);
+      for (const j of b.ids) if ((P.x[j] - tx) * dir < 8 && Math.abs(P.y[j] - c.y) < 70) return { x: P.x[j], y: P.y[j] };
+    }
+    return null;
+  }
+  return { x, y };
 }
 
 function shove(w: World, cr: Creature, vx: number, vy: number) {
@@ -247,8 +404,14 @@ export function duelStep(w: World) {
           D.bonkAt = w.t;
           D.bonks++;
           const s = Math.min(DUEL.bonkMax, closing) * DUEL.bounce * power;
-          const da = (s * B.m) / (A.m + B.m),
+          let da = (s * B.m) / (A.m + B.m),
             db = (s * A.m) / (A.m + B.m);
+          const G = D.gear;
+          if (G?.uses && G.owner === a.id && G.kind !== 'rock') {
+            if (G.kind === 'sword') (db *= DUEL.swordHit), (da *= DUEL.swordParry);
+            else (da *= DUEL.hatSaves), (db *= DUEL.hatHit);
+            if (!--G.uses) w.emit({ type: 'gearOver', text: G.kind, x: at.x, y: at.y });
+          }
           shove(w, a, -dir * da, -DUEL.lift * da);
           shove(w, b, dir * db, -DUEL.lift * db);
           for (const [c, k] of [[a, da], [b, db]] as const) {
@@ -270,6 +433,7 @@ export function duelStep(w: World) {
           shove(w, b, (dir * u * A.m) / (A.m + B.m), 0);
         }
       }
+    if (D.gear?.kind === 'rock') stepRock(w, D, D.gear);
     // the ends of the scrap are rubbed out, a bit at a time
     if (w.t > D.nextCrumb && D.x1 - D.x0 > DUEL.minWidth) {
       D.nextCrumb = w.t + DUEL.crumbEvery;

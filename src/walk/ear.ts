@@ -25,6 +25,8 @@ export interface Sound {
   voice(cr: Creature, mood: 'happy' | 'ow' | 'effort' | 'wah' | 'boast' | 'sleepy', delay?: number): void;
   hush(): void;
 }
+/** what happens on stage: a solo starts or ends (null), and how a song finishes */
+export type Show = (what: 'solo' | 'chord' | 'wrong' | 'bow' | 'over', id: number | null) => void;
 export interface Band {
   start(): void;
   stop(): void;
@@ -32,20 +34,22 @@ export interface Band {
   readonly beat: number;
   readonly bpm: number;
   readonly songs: number;
-  toggle(id: number): boolean;
+  readonly name: string;
+  /** eight bars in the spotlight; false if it was already there, or the song is over */
+  solo(id: number): boolean;
 }
 
 const mods = import.meta.glob(['./sound.ts', './bandsound.ts']);
 const nothing = () => {};
 const silent: Sound = { unlock: nothing, volumes: nothing, scene: nothing, event: nothing, frame: nothing, pen: nothing, dry: nothing, ui: nothing, over: nothing, voice: nothing, hush: nothing };
-export const ear: { on: Sound; band: ((p: Player[], note: (id: number, strength: number, midi: number) => void, song: number) => Band) | null } = { on: silent, band: null };
+export const ear: { on: Sound; band: ((p: Player[], note: (id: number, strength: number, midi: number) => void, song: number, show: Show) => Band) | null } = { on: silent, band: null };
 
 export async function listen() {
   try {
     const s = (await mods['./sound.ts']?.()) as { sound?: Sound } | undefined;
     if (s?.sound) ear.on = s.sound;
-    const b = (await mods['./bandsound.ts']?.()) as { BandSound?: new (p: Player[], n: (id: number, strength: number, midi: number) => void, song?: number) => Band } | undefined;
-    if (b?.BandSound) ear.band = (p, n, k) => new b.BandSound!(p, n, k);
+    const b = (await mods['./bandsound.ts']?.()) as { BandSound?: new (p: Player[], n: (id: number, strength: number, midi: number) => void, song?: number, show?: Show) => Band } | undefined;
+    if (b?.BandSound) ear.band = (p, n, k, s) => new b.BandSound!(p, n, k, s);
   } catch (e) {
     console.warn('no sound', e);
   }

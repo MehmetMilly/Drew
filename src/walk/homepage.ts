@@ -2,7 +2,7 @@
 // someone to meet them, pick them up and throw them, or strike up the band.
 import { HOME, META, WALK, WALKVIEW, WORLD } from '../tuning';
 import { World, type SimEvent } from '../sim/world';
-import { homeBeat, startHome } from '../sim/home';
+import { hillY, homeBeat, lineY, perch, settle, startHome, unperch } from '../sim/home';
 import { mulberry32 } from '../sim/rng';
 import { PF } from '../sim/store';
 import type { Creature } from '../sim/creature';
@@ -10,7 +10,8 @@ import type { LivePt } from '../input/pen';
 import { boilFrame } from '../render/boil';
 import { crayon } from '../render/crayons';
 import type { Mood } from '../render/face';
-import { drawBunting, drawHouse, drawLetterbox, houseLevel } from './cottage';
+import { drawBunting, drawHill, drawHouse, drawLetterbox, drawWashing, houseLevel, peg } from './cottage';
+import { drawInstrument, INSTRUMENT } from './instruments';
 import { WalkPainter } from './paint';
 import { atHome, hourNow, placeAt, type Hour, type View } from './scenery';
 import type { Screen } from './screen';
@@ -68,9 +69,25 @@ export class HomePage {
     this.hour = hourNow();
     atHome(this.hour);
     const out = this.pick(S.friends, fresh);
-    this.width = Math.max(640, 330 + out.length * HOME.spacing);
+    const r = mulberry32(dayNumber() * 31 + S.walks);
+    // the newest come in at the front, by the door. Of the rest, a small one sits on the roof, one is
+    // drying on the line, and the taller half stands on the hill behind
+    const old = out.filter((d) => !fresh.includes(d.id)).map((d) => ({ d, ...sizeOf(d) }));
+    const take = (most: number) => {
+      const list = old.slice().sort((p, q) => p.h - q.h).slice(0, Math.max(2, Math.ceil(old.length * most)));
+      const q = list[Math.floor(r() * list.length)];
+      old.splice(old.indexOf(q), 1);
+      return q.d;
+    };
+    const roof = old.length > 2 ? take(0.34) : null;
+    const line = old.length > 2 ? take(0.5) : null;
+    const tall = old.slice().sort((p, q) => q.h - p.h);
+    const rows = [old.filter((q) => tall.indexOf(q) >= tall.length / 2), old.filter((q) => tall.indexOf(q) < tall.length / 2)];
+    const need = (row: typeof old) => row.reduce((a, q) => a + q.w + HOME.spacing, 0);
+    this.width = Math.max(680, 260 + Math.max(...rows.map(need), fresh.length * 120));
     const w = (this.world = new World({ floor: false, wide: this.width + 900, seed: 5 }));
-    startHome(w, { seed: 5, width: this.width, night: this.hour === 'night' });
+    const level = houseLevel(S.metres);
+    startHome(w, { seed: 5, width: this.width, night: this.hour === 'night', roof: HOME.roof[level] });
     this.painter.reset(w);
     this.who.clear();
     this.seen = 0;
@@ -78,14 +95,34 @@ export class HomePage {
     this.focus = null;
     this.pen = null;
     this.acc = 0;
-    const r = mulberry32(dayNumber() * 31 + S.walks);
-    const n = out.length;
-    out.forEach((d, k) => {
-      const isNew = fresh.includes(d.id);
-      const x = isNew ? 300 + 70 * fresh.indexOf(d.id) : 250 + ((k + 0.5 + 0.5 * (r() - 0.5)) / Math.max(1, n)) * (this.width - 330);
-      this.put(d, x, isNew ? -150 - 40 * k : 0);
+    fresh.forEach((id, k) => {
+      const d = out.find((q) => q.id === id);
+      if (d) this.put(d, 300 + 70 * k, -150 - 40 * k);
     });
-    const level = houseLevel(S.metres);
+    rows.forEach((row, back) => {
+      const spare = Math.max(0, this.width - 230 - need(row)) / Math.max(1, row.length);
+      let x = 220;
+      for (const { d, w: wide } of row) {
+        const W = wide + HOME.spacing + spare;
+        const at = x + W / 2 + (r() - 0.5) * spare * 0.6;
+        x += W;
+        const cr = this.put(d, at, 0, back ? hillY(at) : undefined);
+        if (cr && back) perch(w, cr, 'hill');
+      }
+    });
+    if (roof) {
+      const cr = this.put(roof, 0, 0, WALK.startY - w.home!.roof, HOME.small);
+      if (cr) perch(w, cr, 'roof');
+    }
+    if (line) {
+      const x = (w.home!.line.x0 + w.home!.line.x1) / 2;
+      const cr = this.put(line, x, 0, lineY(w.home!, x, 14) + Math.min(HOME.small * 1.2, sizeOf(line).h), HOME.small * 1.2);
+      if (cr) perch(w, cr, 'line');
+    }
+    this.talk = null;
+    this.touched = this.now;
+    this.solo = null;
+    this.beats.clear();
     if (this.shownLevel >= 0 && level > this.shownLevel) this.grewAt = this.now + 0.6;
     this.shownLevel = level;
     this.cam.x = this.minX();
@@ -109,10 +146,10 @@ export class HomePage {
   }
 
   /** Stand a doodle on the page (or drop it in from `up` px above). */
-  put(d: Doodle, x: number, up = 0): Creature | null {
+  put(d: Doodle, x: number, up = 0, floor?: number, most = HOME.tallest): Creature | null {
     const w = this.world;
-    const strokes = fit(inkOf(d), HOME.tallest);
-    const y = w.land!.y(x);
+    const strokes = fit(inkOf(d), most);
+    const y = floor ?? w.land!.y(x);
     const cr = w.addStrokes(strokes.map((s) => s.map((p, k) => ({ x: x + p.x, y: y - 7 + up + p.y, t: k * 0.01 }))), 0, d.color, true)[0];
     if (!cr) return null;
     cr.name = cr.firstName = d.name;
@@ -138,11 +175,24 @@ export class HomePage {
     if (!cr) return;
     const c = this.world.centroid(cr);
     this.painter.fx.burst(c.x, c.y, 18, '#fff', { shape: 'puff', r: 10, speed: 170, g: -40 });
+    unperch(this.world, cr.id);
     this.world.removeCreature(cr);
     this.who.delete(cr.id);
   }
 
   // ---------------------------------------------------------------------- camera
+
+  /** two of them having a word, line by line; the camera leans in unless the player is busy */
+  private talk: { a: number; b: number; lines: readonly string[]; k: number; next: number } | null = null;
+  private talkedAt = 0;
+  private touched = 0;
+  private get leaning() {
+    return this.now - this.touched > 1.2 && this.focus === null && !this.band && !this.pen;
+  }
+  /** the player in the spotlight */
+  solo: { id: number; at: number } | null = null;
+  /** when each player last struck a note */
+  private beats = new Map<number, number>();
 
   private minX = () => this.cam.w / 2 - 104;
   private maxX = () => Math.max(this.minX(), this.width - this.cam.w / 2 + 30);
@@ -150,8 +200,10 @@ export class HomePage {
   private moveCam(dt: number) {
     const wide = this.s.w > this.s.h;
     let W = wide ? (WALKVIEW.tall * this.s.w) / this.s.h : WALKVIEW.width * (this.focus !== null ? 1 : Math.min(HOME.viewMax, 1 + 0.05 * this.who.size));
-    if (this.band) W = Math.max(W, this.band.x1 - this.band.x0 + 50);
-    this.cam.w += (W - this.cam.w) * Math.min(1, dt * 5);
+    const talk = this.talk && this.leaning ? this.talk : null;
+    if (talk) W *= HOME.lean;
+    if (this.band) W = Math.max(WALKVIEW.width * 0.86, this.band.x1 - this.band.x0 + 40);
+    this.cam.w += (W - this.cam.w) * Math.min(1, dt * (talk ? 2.6 : 5));
     // someone's card is open: lift the page so they stand on top of it
     const lift = this.focus !== null && this.s.h > this.s.w ? HOME.lift : WALKVIEW.ground;
     this.cam.g += (lift - this.cam.g) * Math.min(1, dt * 7);
@@ -161,8 +213,13 @@ export class HomePage {
       const cr = this.world.creatures[this.focus];
       if (cr?.alive) want = this.world.centroid(cr).x;
     }
+    else if (talk) {
+      const A = this.world.creatures[talk.a],
+        B = this.world.creatures[talk.b];
+      if (A?.alive && B?.alive) want = Math.max(this.minX(), Math.min(this.maxX(), (this.world.centroid(A).x + this.world.centroid(B).x) / 2));
+    }
     if (want !== null) {
-      this.cam.x += (want - this.cam.x) * Math.min(1, dt * 6);
+      this.cam.x += (want - this.cam.x) * Math.min(1, dt * (talk ? 2.6 : 6));
       this.camV = 0;
     } else if (!this.pen?.panning) {
       this.cam.x += this.camV * dt;
@@ -221,6 +278,7 @@ export class HomePage {
   }
 
   down(p: LivePt, cx: number) {
+    this.touched = this.now;
     const id = this.under(p);
     this.pen = { x: p.x, y: p.y, t: this.now, cx, id, panning: false, moved: 0 };
     this.wantX = null;
@@ -274,12 +332,15 @@ export class HomePage {
     const held = H.hold;
     H.hold = null;
     this.grab = null;
+    this.touched = this.now;
     if (!q) return;
     if (held) {
       const cr = this.world.creatures[held.cr];
       if (cr) {
         const P = this.world.P;
         const v = Math.hypot(P.x[held.i] - P.px[held.i], P.y[held.i] - P.py[held.i]) * 120;
+        const where = settle(this.world, cr, v > 420);
+        if (where === 'roof' || where === 'line') this.speak(cr, this.says.line(where === 'roof' ? 'aloft' : 'pegged'));
         if (v > 420) this.speak(cr, this.says.line('thrown')), (cr.face.happy = 1), this.hooks.voice(cr, 'happy');
         this.falling.set(cr.id, this.now);
       }
@@ -292,7 +353,10 @@ export class HomePage {
       cr.face.happy = 1.2;
       cr.face.squash = 1;
       if (H.doing.get(cr.id)?.kind === 'nap') this.speak(cr, this.says.line('woken'));
-      else this.speak(cr, this.says.line('poke'));
+      else {
+        const up = H.perch.get(cr.id)?.kind;
+        this.speak(cr, this.says.line(up === 'roof' ? 'aloft' : up === 'line' ? 'pegged' : 'poke'));
+      }
       H.doing.set(cr.id, { kind: 'gaze', until: this.world.t + 4, x: this.world.centroid(cr).x, with: -1 });
       this.painter.fx.burst(p.x, p.y, 5, crayon(cr.color).deep, { shape: 'heart', r: 7, g: -120, speed: 90 });
       this.hooks.voice(cr, 'happy');
@@ -302,7 +366,7 @@ export class HomePage {
     }
     if (q.id === -1) {
       this.painter.guy.say(0.9);
-      this.painter.fx.say('guy', this.says.line('guyHome'), () => ({ x: this.painter.guy.head.x, y: this.painter.guy.head.y - 38 }));
+      this.painter.fx.say('guy', this.says.line('guyHome'), () => ({ x: this.painter.guy.head.x, y: this.painter.guy.head.y - 38 }), { size: 29 });
       return;
     }
     this.focus = null;
@@ -319,8 +383,10 @@ export class HomePage {
     P.fx.say('cr' + cr.id, text, () => {
       if (!cr.alive) return null;
       const h = P.creatures.look(cr).hv;
-      return { x: h.hx, y: h.hy - h.r - 26 };
-    }, { wait });
+      let top = h.hy - h.r;
+      for (const i of cr.ids) if (Math.abs(this.world.P.x[i] - h.hx) < 60) top = Math.min(top, this.world.P.y[i]);
+      return { x: h.hx, y: Math.max(top, h.hy - h.r * 3) - 24 };
+    }, { wait, size: 27 * Math.max(1, this.cam.w / WALKVIEW.width) * 1.08 });
   }
 
   // ------------------------------------------------------------------------ band
@@ -338,29 +404,46 @@ export class HomePage {
       count.set(q.part, (count.get(q.part) ?? 0) + 1);
       chosen.push(q);
     }
-    // big ones outside, small in the middle
+    // the tall ones stand on the hill, the small ones in front, each in a gap
     chosen.sort((a, b) => b.cr.stats.h - a.cr.stats.h);
-    const row: typeof chosen = [];
-    chosen.forEach((c, k) => (k % 2 ? row.push(c) : row.unshift(c)));
-    const room = (cr: Creature) => Math.max(62, cr.stats.w * 0.8) + 10;
-    const total = row.reduce((s, c) => s + room(c.cr), 0);
-    let x = Math.max(240, this.width / 2 - total / 2);
-    const x0 = x;
+    const nb = Math.floor(chosen.length / 2);
+    const spread = (row: typeof chosen) => {
+      const out: typeof chosen = [];
+      row.forEach((c, k) => (k % 2 ? out.push(c) : out.unshift(c)));
+      return out;
+    };
+    const rows = [spread(chosen.slice(nb)), spread(chosen.slice(0, nb))];
+    const room = (cr: Creature) => Math.max(104, Math.min(170, cr.stats.w * 0.95 + 14));
+    const wide = rows.map((row) => row.reduce((q, c) => q + room(c.cr), 0));
+    const total = Math.max(330, ...wide);
+    const mid = Math.max(230 + total / 2, this.width / 2 - 60);
+    const x0 = mid - total / 2,
+      x1 = mid + total / 2;
     const spots = new Map<number, number>();
-    for (const c of row) {
-      const W = room(c.cr);
-      spots.set(c.cr.id, x + W / 2);
-      x += W;
-    }
+    const H = w.home!;
+    rows.forEach((row, back) => {
+      let x = mid - wide[back] / 2;
+      for (const c of row) {
+        const W = room(c.cr);
+        spots.set(c.cr.id, x + W / 2);
+        x += W;
+        const was = H.perch.get(c.cr.id);
+        if (back && was?.kind !== 'hill') unperch(w, c.cr.id), perch(w, c.cr, 'hill', 0);
+        else if (back) was!.to = 1;
+        else if (was) unperch(w, c.cr.id, true);
+      }
+    });
     // everyone else stands well clear and watches
-    let q = x + 160;
-    for (const cr of list) if (!spots.has(cr.id)) spots.set(cr.id, Math.min(w.x1 - 40, (q += 50)));
-    w.home!.stage = spots;
+    let q = x1 + 60;
+    for (const cr of list) if (!spots.has(cr.id) && H.perch.get(cr.id)?.kind !== 'roof' && H.perch.get(cr.id)?.kind !== 'line') spots.set(cr.id, Math.min(w.x1 - 40, (q += 50)));
+    H.stage = spots;
+    H.talk = this.talk = null;
+    this.solo = null;
     const sizes = chosen.map((c) => c.cr.stats.size);
     const lo = Math.min(...sizes),
       hi = Math.max(...sizes);
     const players = chosen.map((c) => ({ id: c.cr.id, part: c.part, pitch: hi > lo ? 1 - (c.cr.stats.size - lo) / (hi - lo) : 0.5 }));
-    this.band = { on: 0, players, beat: 0, x0: x0 - 10, x1: Math.max(x + 10, x0 + 330) };
+    this.band = { on: 0, players, beat: 0, x0, x1 };
     this.focus = null;
     return players;
   }
@@ -369,6 +452,7 @@ export class HomePage {
     const cr = this.world.creatures[id];
     if (!cr?.alive) return;
     homeBeat(this.world, id, strength);
+    this.beats.set(id, this.now);
     const L = this.painter.creatures.look(cr);
     L.rig.hold('sing', 0.35);
     L.rig.say(0.18, 1);
@@ -376,9 +460,52 @@ export class HomePage {
     this.painter.fx.burst(h.hx + (midi % 7) * 6 - 18, h.hy - h.r - 8, 1, crayon(cr.color).deep, { shape: 'note', r: 9 + 4 * strength, g: -150, speed: 70, life: 1.1 });
   }
 
+  /** Everybody else is asked to keep it down. */
+  spotlight(id: number | null) {
+    this.solo = id === null ? null : { id, at: this.now };
+    const cr = id === null ? null : this.world.creatures[id];
+    const part = this.band?.players.find((p) => p.id === id)?.part;
+    if (!cr || !part) return;
+    cr.face.happy = 2;
+    this.painter.plates = [{ cr: cr.id, title: cr.name, sub: `on the ${INSTRUMENT[part]}`, t0: this.now, life: 2.6, tilt: -0.04 }];
+  }
+
+  /** How a song ends: a chord, a silence, one wrong note, a bow. */
+  finale(what: 'chord' | 'wrong' | 'bow', id: number) {
+    const w = this.world,
+      P = this.painter;
+    const B = this.band;
+    if (!B) return;
+    const all = B.players.map((p) => w.creatures[p.id]).filter((c) => c?.alive);
+    if (what === 'chord') {
+      this.spotlight(null);
+      for (const cr of all) homeBeat(w, cr.id, 1.3), this.beats.set(cr.id, this.now), P.creatures.look(cr).rig.hold('sing', 1.1);
+      for (let k = 0; k < 4; k++) P.fx.burst(B.x0 + ((B.x1 - B.x0) * (k + 0.5)) / 4, WALK.startY - 260, 9, ['#FF8FB1', '#8CC4F8', '#86DCC1', '#B79CF5'][k], { shape: 'note', r: 11, speed: 240, g: 60, life: 1.6 });
+    } else if (what === 'wrong') {
+      const cr = w.creatures[id];
+      if (!cr?.alive) return;
+      this.beats.set(id, this.now);
+      P.creatures.look(cr).rig.hold('surprised', 1.4);
+      for (const o of all) if (o !== cr) (o.face.surprise = 1.2), P.creatures.look(o).rig.hold('determined', 1.5), (o.brain.intentX = w.centroid(cr).x);
+      const h = P.creatures.look(cr).hv;
+      P.fx.burst(h.hx, h.hy - h.r - 10, 1, '#1B1B1F', { shape: 'note', r: 19, speed: 60, g: -60, life: 1.5 });
+      P.fx.shake = 5;
+      this.speak(cr, this.says.line('sorry'), 0.75);
+    } else {
+      for (const cr of all) (cr.face.squash = 1), (cr.face.happy = 2.5);
+      P.fx.say('guy', this.says.line('bravo'), () => ({ x: P.guy.head.x, y: P.guy.head.y - 38 }), { size: 30, prio: 2 });
+      const S = all[Math.floor(Math.random() * all.length)];
+      if (S) this.speak(S, this.says.line('bow'), 1.5);
+      // somebody always throws flowers
+      for (let k = 0; k < 7; k++) P.fx.burst(B.x0 + ((B.x1 - B.x0) * (k + 0.5)) / 7, WALK.startY - 420, 3, ['#FF8FB1', '#FFFFFF', '#B79CF5'][k % 3], { shape: 'heart', r: 8, speed: 90, g: 210, life: 2.2 });
+    }
+  }
+
   endBand() {
     this.world.home!.stage = null;
     this.band = null;
+    this.solo = null;
+    for (const [id, p] of this.world.home!.perch) if (p.to === 0) unperch(this.world, id, true);
   }
 
   // ----------------------------------------------------------------------- frame
@@ -418,13 +545,31 @@ export class HomePage {
       wetDry: 0,
       color: 0,
       mood: (cr) => this.moodAt(cr),
+      far: (q) => {
+        const v = this.view;
+        const near = place.a.hills[2];
+        drawHill(q, v.x - 20, v.x + v.w + 20, WALK.startY + 40, hillY, near, place.a.night ? '#0E0E1A' : '#2B4A52', now);
+        const pins = [...H.perch.values()].flatMap((p) => p.pins.map((n) => ({ x: P.creatures.px(n.i, 1), y: P.creatures.py(n.i, 1) - 4 })));
+        drawWashing(q, H.line.x0, H.line.x1, (x) => lineY(H, x), hillY, pins, now, frame);
+      },
+      star: this.solo?.id,
+      behind: (cr) => (H.perch.get(cr.id)?.u ?? 0) > 0.5 && cr.id !== this.solo?.id,
+      after: (q, cr) => {
+        for (const n of H.perch.get(cr.id)?.pins ?? []) peg(q, P.creatures.px(n.i, 1), P.creatures.py(n.i, 1) - 4);
+        const pl = this.band?.players.find((p) => p.id === cr.id);
+        if (pl && this.band!.on > 0.35) {
+          const hv = P.creatures.look(cr).hv;
+          drawInstrument(q, pl.part, { hx: hv.hx, hy: hv.hy, r: hv.r, foot: w.land!.floor(hv.hx, cr.id), t: now, hit: now - (this.beats.get(cr.id) ?? -9), dir: hv.hx < (this.band!.x0 + this.band!.x1) / 2 ? 1 : -1, pop: Math.min(1, (this.band!.on - 0.35) / 0.4), frame });
+        }
+      },
       back: (q) => {
         const pop = this.grewAt > 0 ? Math.min(1, Math.max(0, (now - this.grewAt) / 0.9)) : 1;
         drawHouse(q, 0, w.land!.y(0) + 2, pop <= 0 ? Math.max(0, this.shownLevel - 1) : this.shownLevel, now, frame, night, pop || 1);
         drawLetterbox(q, LETTERBOX, w.land!.y(LETTERBOX) + 3, this.post, now, frame);
-        if (this.band) drawBunting(q, this.band.x0 - 60, this.band.x1 + 60, WALK.startY - 330, now, this.band.beat, this.band.on);
+        if (this.band) drawBunting(q, this.band.x0 - 60, this.band.x1 + 60, WALK.startY - 392, now, this.band.beat, this.band.on);
       },
       overlay: (q) => {
+        this.beam(q, now);
         // whoever is asleep breathes letters
         for (const [id, d] of H.doing) {
           const cr = w.creatures[id];
@@ -450,6 +595,43 @@ export class HomePage {
     });
   }
 
+  /** The house lights go down, and one of them has the stage. */
+  private beam(g: CanvasRenderingContext2D, now: number) {
+    const S = this.solo,
+      B = this.band;
+    this.dim += ((S && B ? 1 : 0) - this.dim) * 0.12;
+    if (S) {
+      const cr = this.world.creatures[S.id];
+      if (cr?.alive) {
+        const h = this.painter.creatures.look(cr).hv;
+        this.lit = { x: h.hx, y: this.world.land!.floor(h.hx, cr.id), r: Math.max(70, Math.min(120, cr.stats.w * 0.62)) };
+      }
+    }
+    if (this.dim < 0.02) return;
+    const v = this.view,
+      L = this.lit;
+    const sway = Math.sin(now * 1.1) * 8;
+    const top = { x: L.x - 60 + sway * 3, y: v.y - 30 };
+    const cone = new Path2D();
+    cone.moveTo(top.x - 14, top.y);
+    cone.lineTo(L.x - L.r, L.y);
+    cone.ellipse(L.x, L.y, L.r, 15, 0, Math.PI, 0, true);
+    cone.lineTo(top.x + 14, top.y);
+    cone.closePath();
+    const dark = new Path2D();
+    dark.rect(v.x - 20, v.y - 40, v.w + 40, v.h + 80);
+    dark.addPath(cone);
+    g.fillStyle = `rgba(16,14,38,${0.6 * this.dim})`;
+    g.fill(dark, 'evenodd');
+    const gl = g.createLinearGradient(0, top.y, 0, L.y);
+    gl.addColorStop(0, `rgba(255,246,214,${0.34 * this.dim})`);
+    gl.addColorStop(1, `rgba(255,246,214,${0.1 * this.dim})`);
+    g.fillStyle = gl;
+    g.fill(cone);
+  }
+  private dim = 0;
+  private lit = { x: 0, y: 0, r: 90 };
+
   private moodAt(cr: Creature): Mood | null {
     const H = this.world.home!;
     if (H.stage) return 'happy';
@@ -459,21 +641,49 @@ export class HomePage {
     return null;
   }
 
+  private lastChat = -1;
+  /** The next line of the conversation, when the last one has been said. */
+  private chatter() {
+    const T = this.talk;
+    if (!T) return;
+    const w = this.world,
+      H = w.home!;
+    const over = () => ((this.talk = null), (H.talk = null), (this.talkedAt = this.now));
+    const A = w.creatures[T.a],
+      B = w.creatures[T.b];
+    if (!A?.alive || !B?.alive || this.band || H.hold?.cr === T.a || H.hold?.cr === T.b) return over();
+    if (this.now < T.next) return;
+    if (T.k >= T.lines.length) return over();
+    const cr = T.k % 2 ? B : A,
+      text = T.lines[T.k];
+    this.speak(cr, text);
+    if (T.k === 0 || Math.random() < 0.5) this.hooks.voice(cr, T.k % 2 ? 'boast' : 'happy');
+    T.k++;
+    T.next = this.now + 1.25 + text.length * 0.05 + (T.k === T.lines.length ? 0.9 : 0);
+  }
+
   private hear() {
     const w = this.world;
     for (; this.seen < w.events.length; this.seen++) {
       const e = w.events[this.seen];
       this.hooks.sound(e, w);
       const cr = e.cr !== undefined ? w.creatures[e.cr] : undefined;
-      if (e.type === 'tag' && cr) this.speak(cr, this.says.line('tag'));
+      if (e.type === 'tag' && cr && !this.talk) this.speak(cr, this.says.line('tag'));
+      if (e.type === 'unpeg') this.painter.fx.burst(e.x!, e.y!, 6, '#E6C598', { shape: 'crumb', r: 5, speed: 160 });
       if (e.type === 'chat' && cr && !this.band) {
         const o = w.creatures[e.v!];
-        const c = CHATS[Math.floor(Math.random() * CHATS.length)];
-        const name = this.who.get(cr.id)?.label;
-        this.speak(cr, c[0].replace('{x}', name ?? 'mistake'));
-        if (o?.alive && w.home!.doing.get(o.id)?.kind !== 'nap') this.speak(o, c[1], 1.3);
+        // one conversation on the page at a time, and a bit of peace in between
+        if (!o?.alive || this.talk || this.now - this.talkedAt < HOME.talkEvery || w.home!.doing.get(o.id)?.kind === 'nap' || !this.painter.fx.quiet) continue;
+        let k = Math.floor(Math.random() * CHATS.length);
+        if (k === this.lastChat) k = (k + 1) % CHATS.length;
+        this.lastChat = k;
+        const name = this.who.get(cr.id)?.label ?? 'mistake';
+        const lines = CHATS[k].map((l) => l.replace('{x}', name));
+        this.talk = { a: cr.id, b: o.id, lines, k: 0, next: this.now + 0.25 };
+        w.home!.talk = { a: cr.id, b: o.id, until: w.t + 1 + lines.length * 2.6 };
       }
     }
+    this.chatter();
     // thrown ones land with an oof
     for (const [id, t] of this.falling) {
       const cr = w.creatures[id];
@@ -501,6 +711,15 @@ export function partOf(cr: Creature): Part {
 }
 
 const lengthOf = (ss: Pt[][]) => ss.reduce((a, s) => a + s.reduce((b, p, i) => (i ? b + Math.hypot(p.x - s[i - 1].x, p.y - s[i - 1].y) : 0), 0), 0);
+
+/** px it takes up on the page */
+function sizeOf(d: Doodle): { w: number; h: number } {
+  let y0 = 0,
+    x0 = Infinity,
+    x1 = -Infinity;
+  for (const s of fit(inkOf(d), HOME.tallest)) for (const p of s) (y0 = Math.min(y0, p.y)), (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x));
+  return { w: x1 - x0, h: -y0 };
+}
 
 /** Shrink a drawing that would not fit on the page. */
 export function fit(strokes: Pt[][], tall: number): Pt[][] & { k: number } {

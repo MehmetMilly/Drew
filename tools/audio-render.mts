@@ -78,7 +78,7 @@ async function render(b: Browser, job: string): Promise<Out> {
           (id: number, s: number, m: number) => notes.push({ t: c.currentTime, id, s, m }),
           +head.slice(4),
         );
-        if (mute) band.toggle(+mute);
+        if (mute) setTimeout(() => band.solo(+mute), 4000);
         S.scene(null, 'band');
         tick = (t, n) => {
           if (n === 1) band.start();

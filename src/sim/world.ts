@@ -210,10 +210,10 @@ export class World {
   }
 
   /** Top surface of terrain at x, at or below fromY (Infinity if none). */
-  groundY(x: number, fromY: number): number {
+  groundY(x: number, fromY: number, who = -9): number {
     let best = Infinity;
     if (this.land) {
-      const y = this.land.floor(x);
+      const y = this.land.floor(x, this.land.own.has(who) ? who : -9);
       if (y >= fromY - 2) best = y;
       else {
         const g = this.land.y(x);
