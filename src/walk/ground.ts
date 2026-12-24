@@ -8,6 +8,7 @@ import type { World } from '../sim/world';
 import { hashNoise } from '../sim/rng';
 import { boil1 } from '../render/boil';
 import { CRAYONS } from '../render/crayons';
+import { drawHouse } from './cottage';
 import { PLACES, placeAt, type Place, type View } from './scenery';
 
 type Ctx = CanvasRenderingContext2D;
@@ -326,7 +327,29 @@ function sign(g: Ctx, s: Sign) {
   g.translate(s.x, s.y);
   g.lineJoin = 'round';
   g.lineCap = 'round';
-  if (s.kind === 'metres' || s.kind === 'home') {
+  if (s.kind === 'home') {
+    g.scale(1.5, 1.5);
+    drawHouse(g, 0, 2, 2, 0, 0, false);
+    // a board nailed across the door
+    g.rotate(-0.07);
+    g.fillStyle = '#F2C230';
+    g.strokeStyle = '#1B1B1F';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.roundRect(-72, -80, 144, 48, 6);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#1B1B1F';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '27px "Gochi Hand", cursive';
+    g.fillText(s.text, 0, -62);
+    g.font = '16px "Gochi Hand", cursive';
+    g.fillText('1000 m that way \u2192', 0, -42);
+    g.restore();
+    return;
+  }
+  if (s.kind === 'metres') {
     g.rotate(0.05 * hashNoise(s.x | 0, 2));
     g.strokeStyle = '#1B1B1F';
     g.lineWidth = 6;
@@ -334,7 +357,7 @@ function sign(g: Ctx, s: Sign) {
     g.moveTo(0, 6);
     g.lineTo(0, -58);
     g.stroke();
-    g.fillStyle = s.kind === 'home' ? '#F2C230' : '#FFFDF6';
+    g.fillStyle = '#FFFDF6';
     g.lineWidth = 3.4;
     g.beginPath();
     g.moveTo(-32, -82);
@@ -349,7 +372,7 @@ function sign(g: Ctx, s: Sign) {
     g.font = '27px "Gochi Hand", cursive';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(s.kind === 'home' ? 'home' : s.text, 2, -65);
+    g.fillText(s.text, 2, -65);
   } else {
     // a paper flag on a stick
     g.rotate(0.12 * hashNoise(s.x | 0, 3));

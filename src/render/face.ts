@@ -356,16 +356,16 @@ function drawMouth(g: Ctx, x: number, y: number, w: number, curve: number, open:
   const up = curve > 0 ? cy * 0.35 : cy * 1.1;
   const narrow = 1 - Math.max(0, o - 0.7) * 0.35;
   const hw = (w / 2) * narrow;
-  g.beginPath();
-  g.moveTo(-hw, ends);
-  g.quadraticCurveTo(0, up - (curve > 0 ? 0 : jaw * 0.25), hw, ends);
-  g.bezierCurveTo(hw * 1.02, ends + jaw * 0.95, hw * 0.55, ends + jaw * 1.25 + Math.max(0, cy) * 0.6, 0, ends + jaw * 1.25 + Math.max(0, cy) * 0.6);
-  g.bezierCurveTo(-hw * 0.55, ends + jaw * 1.25 + Math.max(0, cy) * 0.6, -hw * 1.02, ends + jaw * 0.95, -hw, ends);
-  g.closePath();
+  const lips = new Path2D();
+  lips.moveTo(-hw, ends);
+  lips.quadraticCurveTo(0, up - (curve > 0 ? 0 : jaw * 0.25), hw, ends);
+  lips.bezierCurveTo(hw * 1.02, ends + jaw * 0.95, hw * 0.55, ends + jaw * 1.25 + Math.max(0, cy) * 0.6, 0, ends + jaw * 1.25 + Math.max(0, cy) * 0.6);
+  lips.bezierCurveTo(-hw * 0.55, ends + jaw * 1.25 + Math.max(0, cy) * 0.6, -hw * 1.02, ends + jaw * 0.95, -hw, ends);
+  lips.closePath();
   g.fillStyle = '#4B1B2B';
-  g.fill();
+  g.fill(lips);
   g.save();
-  g.clip();
+  g.clip(lips);
   g.fillStyle = '#F2839B';
   g.beginPath();
   g.ellipse(0, ends + jaw * 1.35 + Math.max(0, cy) * 0.6, hw * 0.62, jaw * 0.55, 0, 0, Math.PI * 2);
@@ -386,7 +386,7 @@ function drawMouth(g: Ctx, x: number, y: number, w: number, curve: number, open:
   g.restore();
   g.strokeStyle = v.ink;
   g.lineWidth = lw;
-  g.stroke();
+  g.stroke(lips);
   g.restore();
 }
 

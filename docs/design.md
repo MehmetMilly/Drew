@@ -1,38 +1,35 @@
 # Drew: game design
 
-## 1. North star: the player's first ten minutes
+The first version of the game (levels, Sumo, Daily) is described in `classic.md`.
 
-A blank cream page. A pencil sketches the word **Drew**; the D gets two eyes, blinks, and hops off the logo. Tap anywhere.
+## 1. North star
 
-**1-1 "Hello, Friend."** Little Guy sits alone on an empty page with a tiny yellow scarf, kicking his feet. One handwritten line: *Draw him a friend.* The player scribbles a lopsided dog-ish thing. Lifting the pencil, the ink glistens for a second, dries, and two eyes pop open. A sticky label slaps on: **"Kevin the Many-Legged."** Kevin blinks at the player, looks around, spots Little Guy, scuttles over and hugs him. A heart doodle pops. Green stamp. Ten seconds in, the player has learned the whole premise without reading a rule.
+**Your terrible drawing comes alive, gets a name, gets hurt, gets patched up, and stays.** Everything else supports that.
 
-**1-2 "Boulder."** A boulder starts rolling down a gentle slope at Little Guy, who is backed against a wall. The player touches the screen and the world sinks into slow motion; the paper darkens at the edges and the music drops to a muffled hum under the pencil scratch. They draw a quick stick man. It wakes, sees the boulder, eyebrows go determined, it plants its feet and braces. It holds, or gets pancaked into a comic smear. Either way the player laughs and redraws within a second, with their last drawing shown as a faint blue ghost to trace or ignore.
+The first minute: a painted meadow, Little Guy alone in a yellow scarf, waving. A pencil. No menu, no tutorial, no buttons. You scribble something with legs. The ink dries, colour floods into it, two eyes pop open and it makes a noise. A card slaps on: **"Eugene. A horse. 81% sure."** Little Guy shouts "my horse!!", climbs on, and it carries him off. There is a hole. The horse stops at the edge and looks at you. You draw a line across it. The line opens its eyes: "walk on me!". Then something pink starts to come up behind.
 
-**1-4 "Bombs in the Bowl."** The player draws a roof over Little Guy, the obvious answer. The roof wakes up. It is a headless arch with two feet, and it bravely stands over him. The bombs bounce off, roll down into the dip next to him, and explode. The player draws a creature with arms instead. It reaches up, catches a bomb, winds up, and lobs it off the page. That is the moment the player understands the game: **the drawing is a body, and the level is asking for a verb.**
+It works when a stranger laughs within ten seconds of picking up the phone, starts a third walk without being asked, and is sorry when a doodle is rubbed out.
 
-By minute ten they have three heroes in their Hall of Heroes, have watched a straight line buckle like a drinking straw, and have started drawing deliberately weird bodies just to see what they do. That last part is the success condition for the whole design.
+## 2. The loop
 
-## 2. Core loop
+**Home → walk → disaster → who comes home → Home.** A walk lasts one to three minutes and restarts in under a second.
 
-**Read → Draw → Birth → Action → Result → Retry or Next.**
-
-- **Read**, 1.0 s: the level title is handwritten across the page while the world holds its first frame. Threats are visible and telegraphed.
-- **Draw**: the world runs at the level's draw speed (section 3) while ink is wet.
-- **Birth**: ink dries, eyes open, nameplate, time returns to 1×. Under 0.5 s, and it never blocks the action.
-- **Action**, 3–12 s: creatures act on their own. The player may draw more at any moment.
-- **Result**: win → highlight replay and stamp. Fail → a 0.6 s comic beat, then the retry prompt.
-- **Retry** is one tap and instant: no transition, no confirmation. Watching the full replay is an optional button.
-
-Target pace: a level takes 3–6 attempts and under two minutes for an average player. Attempts are short so failure is cheap and funny.
+1. **Walk** (§12): draw somebody, and draw the next thing whenever he is stuck.
+2. **It ends**: hit-stop, one line about what happened, the distance, who came along, a clip of it.
+3. **Home** (§15): up to three of the newborns move in by themselves; the player may pick others.
+4. A reason to come back tomorrow: a letter, a wish, a crayon nearly complete, a gap in the Field Guide, a dare to answer.
 
 ## 3. Pen, ink and time
 
-- **Pen down or wet ink** slows the world. The draw speed is a per-level value: 0.04× in early chapters, up to 0.12× in action-heavy levels. The ease into slow motion takes 150 ms, and the ease out at birth takes 200 ms.
-- **Wet ink**: a stroke stays wet for 1.0 s after pen-up (2.0 s in Gentle mode), shown as gloss sweeping off along the stroke. Strokes that touch while wet join into one creature. When all ink is dry, every new creature is born at once.
-- **Grafting**: a stroke that touches a living creature joins it as a new body part, and the anatomy is re-read and re-announced ("Kevin grew an arm!"). Grafting also rescues an early birth: if a head dries before its body is drawn, the head blinks at the player while they finish, and the body grafts on. That is intended charm, not a bug.
-- **Undo**: only while the latest stroke is still wet (a small eraser button, or a two-finger tap).
-- **Ink** is a per-level budget of stroke length, shown as a real pencil at the top of the screen that shortens as you draw. Budgets are generous. Ink not spent before the action can be spent during it.
-- **No-draw zones**: strokes can't enter solid terrain. The pencil skips with a dry scratch sound and a tiny blue dotted outline.
+Numbers are in `WALKVIEW` and `WALK` (`src/tuning.ts`).
+
+- **Pen down or wet ink** almost stops the world. It speeds up again over 200 ms at the birth.
+- **Wet ink**: a stroke dries 0.62 s after the pen lifts (0.95 s the first time, because people add legs). Strokes drawn while others are wet are read together. Everything dry is born at once.
+- **Reading** is generous: strokes near each other are one drawing, a gap in an outline is closed, an outline left open on one side is closed with a straight line, two dots over a smile are a face. The rules are in `physics.md` §3 and `src/sim/read.ts`.
+- **Grafting**: a stroke that touches a living creature joins it, held on with tape.
+- **Undo**: a two-finger tap while the ink is wet.
+- **Ink** is one crayon at the bottom of the screen. Walking refills it slowly, bottles refill it a lot. The first creature of a walk has its own generous allowance, so nobody starts with half a cat.
+- **Colour**: each creature is drawn with the next crayon in the box (§13).
 
 ## 4. The four marks (the whole drawing grammar)
 
@@ -47,10 +44,12 @@ One stroke can contain several marks: a line ending in a scribbled fist is an ar
 
 A creature with no loop is a **worm**: its eyes sit on its highest end. It is still alive and still tries.
 
+**What it depicts is a joke, not a rule.** A small classifier on the phone (`tools/guess/`, `src/walk/guessing.ts`) guesses which of 153 things was drawn and says so with total confidence. The guess decides names, shouts, wishes and Field Guide pages. It never changes what a body can do.
+
 ## 5. Anatomy read (at birth, and after every graft or sever)
 
 - **Body**: strokes that cross or touch (with generous snapping, since fingers are sloppy) are welded. Each connected group is one creature.
-- **Head**: the largest loop. Without a loop, the highest line end gets the eyes.
+- **Head**: the closed area with a drawn face in it; otherwise the part shaped like a head (a smaller bulge at one end of a bigger body); otherwise the largest closed area. Without one, the highest line end gets the eyes. Eyes and mouths the player drew become its real ones.
 - **Tips**: unwelded line ends. A tip in the lower part of the body is a **foot**, otherwise a **hand**. Feet walk and plant; hands reach, grab, throw and punch.
 - **Stats** come only from geometry:
   - ink length → mass
@@ -88,10 +87,12 @@ Every creature gets exactly one **kind**, the first match in this order. The kin
 ## 7. Severing and grafting
 
 - A link snaps when overstretched far beyond normal acting, or when a hazard cuts it (scissors, fire, explosion, spikes, eraser). Normal acting never tears a creature; tearing is an event, never noise.
-- After a snap, any severed piece of 60 px or more that has no eyes **grows eyes and becomes its own creature**, with a tiny "!" and its own nameplate ("Leg the Worm"). Smaller pieces turn to dead graphite dust and fade out over 1 s. This is a signature comedy beat.
+- After a snap, any severed piece of 60 px or more that has no eyes **grows eyes and becomes its own creature**, with a tiny "!" and its own nameplate ("Leg the Worm"). On a walk the piece runs after the others shouting "wait for me!". Smaller pieces turn to dead graphite dust and fade out over 1 s. This is a signature comedy beat.
 - Grafting (section 3) is the counterpart: the player repairs or upgrades a creature mid-action.
 
 ## 8. The creature brain
+
+On a walk (`planWalk` in `src/sim/walk.ts`) the brain is simpler: walk right at a pace that is much the same for every body, stop at anything it cannot pass, be a bridge when it was drawn over a gap, throw bombs it can reach, stamp on small things, and stay near Little Guy. What a body can jump, climb, shatter and survive still comes from its drawing. In a dare (`src/sim/duel.ts`) it stalks, winds up and charges. The rest of this section is the full brain, used by the classic levels.
 
 Every creature loves Little Guy and wants to help. The brain is small, consistent and readable, so outcomes trace back to the drawing. Each tick it picks the highest-priority mode that applies:
 
@@ -108,6 +109,8 @@ In **Sumo**, the brain is the same, except the opponent is the threat, the edge 
 
 Eyes turn a line into a character, so they get the most care of any visual in the game.
 
+- **Mouths**: every creature has one. It smiles, shouts, chews, sings and goes flat with effort.
+- **Moods**: 17 of them (`src/render/face.ts`), chosen by what is happening to it and by its **temper**, which comes from how it was drawn: in a hurry, jumpy; slowly, proud; huge, sleepy.
 - **Construction**: two wobbly drawn ovals with crisp white fill and black pupils, sized to the head (6–22 px).
 - **Pupils lead the body**: they look at the next target about 250 ms before the body moves, widen when they notice it, and hands wind up away from it first. Saccades. A blink every 2–5 s, and a double blink at birth.
 - **Brows** show the mode: worried in Guard, determined in Intercept, angry when hit, straining in Brace.
@@ -119,106 +122,89 @@ Eyes turn a line into a character, so they get the most care of any visual in th
 
 ## 10. Little Guy
 
-- About 40 px tall, drawn in felt-tip with a yellow highlighter scarf. He is a small 6-particle ragdoll, so he flails when grabbed or flung. He can't fight. He can be grabbed (he kicks his legs), can ride on top of a creature (soft attachment; he falls off if it is stretched hard or the creature stays upside down for more than 1 s), and can walk slowly to board a creature in HOME levels.
-- **Reactions** carry a lot of the comedy:
-  - He looks at every newborn. If it is more than three times his height he leaps with a "!" and then relaxes.
-  - He cowers under threat.
-  - When grabbed he flails, then accepts it.
-  - On a win he hugs the nearest creature and a heart doodle pops.
-  - In some levels he wears a crown (the King) or a party hat.
-  - He has a tiny gibberish voice.
-- **Death** is a comic poof, never gory: he bursts into a graphite scribble cloud with ✗ eyes and a tiny "aaa". Causes: explosion radius, crushed (gap narrower than his width), struck by an enemy, fast boulder contact or a boulder resting on him for 0.5 s, being squeezed by shoved ink, deep water for more than 1 s, falling off the page, fire, scissors, eraser.
+- A felt-tip stick man with a big round head and a yellow scarf. In the simulation he is a 40 px ragdoll; on a walk he is painted half as big again (`src/walk/guy.ts`) so that his face reads on a phone.
+- He wants to go home. Home is very far away. **Every 1000 m he finds his house with a board across the door: "we moved! 1000 m that way".**
+- He climbs onto whoever is going his way, sits down when it is calm, holds on when it is not, and shouts about everything (`src/walk/says.ts`: short, plain, never mean).
+- He can't fight. He can be grabbed, thrown, ridden off with and dropped.
+- **Death** is a comic poof, never gory: a scribble cloud, ✗ eyes and a tiny "aaa". On a walk: rubbed out by the Eraser, a fall, a bomb, a boulder, a stamp, scissors, deep water.
 
-## 11. Results and replay
+## 11. How a walk ends
 
-- **Win**: hit-stop, then the green rubber stamp slams onto the page. Then a ≤4 s **highlight**: the money moment again at 0.3× with a gentle zoom. Then the end card with the nameplate, an epitaph and the badges earned. Buttons: Next, Retry, Watch, Save clip.
-- **Fail**: the comic beat (poof, the creature's face falls), 0.6 s, then a small prompt. Tapping anywhere retries. A small Watch button sits beside it.
-- **The full replay (Watch)** has three parts:
-  1. A drawing timelapse at 1.5× pen speed, with a pencil sprite following the tip, over the frozen first frame.
-  2. The action at 1×.
-  3. The money moment at 0.3×.
-- **Money moment selection**: score recorded events and pick the highest. Events include grabs, throws, severs (the piece growing eyes scores highest), the closest call to Little Guy, big impulses near him, and the winning frame.
-- **Epitaphs** come from an event log: "Held the walls for 4.0 s." "Caught 2 bombs. Threw one at a pigeon." "Lost two legs. Kept going." "Grew an arm mid-fight." "Was a leg. Became a hero."
-- **Save clip** records the full replay through `canvas.captureStream(30)` and `MediaRecorder` to webm or mp4, with the title card burned into the first frame. Hide the button where it is unsupported.
+- Hit-stop, then the card: the distance, what did it ("rubbed out"), NEW BEST if it was, the cast standing on a line, any crayon ends found, any strangers who came along.
+- **Who comes home**: those with a body worth keeping, the wished-for first, three at most by themselves. Tapping others adds or drops them.
+- **Second wind**: once per walk, for an advert the player asks for or free with the Art Box (§17). He gets up again where he fell.
+- **Again** is instant.
+- **Clips**: every walk and dare is filmed while it is played. The last seconds, plus the first birth, are cut into an upright video of 9 to 13 seconds with sound and a name card, ready on the card (`src/walk/clip.ts`, `CLIP`). Nothing is uploaded; sharing is the phone's own share sheet.
 
-## 12. Modes
+## 12. What there is to do
 
-### Story (the spine)
+### The Long Walk (the game)
 
-Five chapters of five levels plus the finale (see `levels.md`). Each chapter introduces one new mark or idea and has its own paper. Level goals:
+One endless page. The simulation lays the ground ahead (`src/sim/walk.ts`) from a seed; a stretch of rest follows every problem.
 
-- **HUG**: tutorial only.
-- **SAVE n s**: survive the giant red countdown in the sky.
-- **HOME**: Little Guy reaches the flag.
-- **SCORE n**: n cargo through the goal.
+- **Problems**, each asking for a different drawing: a hole, a cliff, a drop, spikes, a pond, bombs, a boulder, scissors, wind, smudgers, a rubber stamp. Later ones are unlocked by distance (`BEATS`).
+- **Cages** hold a stranger's doodle. Freed, it comes along, and moves in at Home. The strangers are real drawings (CREDITS.md).
+- **The Eraser** wakes up after a few metres and rubs out the page behind. It is slow, it never stops, and it never falls far behind.
+- **Seven painted places**, 100 m each, starting somewhere different each time.
+- **Fair**: `tools/walkbot.ts` plays walks with hundreds of strangers' doodles; every kind of body must get somewhere (`tools/walkkinds.ts`).
 
-**Badges**: each level has three badge slots. Clearing it with a hero of a kind you haven't cleared it with before fills a slot ("Cleared with: the Springy · the Worm · the Heavy"). This is the mastery axis. It pays for variety and never for efficiency.
+### Dares
 
-### Sumo (unlocks after Chapter 1)
+Two doodles on a scrap of paper until one falls off (`src/sim/duel.ts`, `DUEL`).
 
-A raised ring on a page torn from a margin. Both creatures are drawn, both wake, and the first one pushed off the ring loses. Rounds last 12 s; at time-out the ring shrinks.
+- A dare is a link that holds the whole drawing. It is never sent to us: it travels in the part of the address browsers keep to themselves. Whoever opens it draws a challenger and watches.
+- Heavier wins a little more often, never always. Knocks get harder with time and the ends of the paper crumble, so every fight is over in about ten seconds.
+- Win, and the loser's drawing moves in with you. "Dare them back" is the biggest button.
+- Anything can be written into a link, so reading one trusts nothing (`readDare`).
 
-- **Ladder**: 12 pre-drawn opponents, each with a body-plan gimmick that asks for a specific counter (listed in `levels.md`). Beating the ladder unlocks the Champion's pencil.
-- **Pass-and-play for two players**: best of five, 8 s to draw, same ink. Who draws first alternates each round and the second drawer sees the first creature. Countering is the point.
-- Little Guy cheers from a perch beside the ring in a tiny gyōji hat; he is out of the fight and cannot lose it. The floor is lava: falling in loses. At time-out the ring shrinks until someone falls.
+### The band
 
-### Daily Doodle (unlocks after Chapter 1)
+Everyone at Home plays (`src/walk/bandsound.ts`): springs go boing, heavies are tubas, loops hoot, many legs drum, worms are kazoos. More friends, bigger song.
 
-One challenge per calendar day, the same for everyone, derived from the date: a level from a pool of 12 dedicated daily arenas plus one modifier. Modifiers:
+## 13. Crayons and other things to collect
 
-- **One Stroke**
-- **No Heads**
-- **Worms Only**
-- **Giants Only**
-- **Tiny Only**
-- **Half Ink**
-- **Exactly Two Friends**
-- **Blind Draw**: ink is invisible until birth
-- **Mirror**: strokes mirror across the centre
-- **Heavy Ink**: every stroke counts as a lump
+- **Crayons** (`src/render/crayons.ts`) are the only reward that is a thing: 20 of them, some patterned. They change how a doodle looks and nothing else.
+- **Crayon ends** are picked up on walks. Enough of them make a new crayon (`META.stubs`).
+- **The Field Guide** has a page for each of the 153 things the game can recognise, filled with *your* drawing of it. Filling pages earns patterned crayons (`META.guideCrayons`).
+- **Wishes**: Little Guy asks for something ("draw me a snail"). The next drawing that might be one makes his day.
+- **His house** grows with all the metres ever walked (`META.house`).
 
-A clear stamps that day on a calendar page, and streaks show as a row of stamps. One-tap Save clip. There is no server and no leaderboard; it is local only.
+## 14. Teaching
 
-### Sketchbook
+There is no tutorial. The first walk is laid out by hand: flat ground, one hole, a cage, one bomb. The first time something new appears, one short line in blue says what to do about it, and it is never said again. At most one thing on screen has words on it.
 
-- **Hall of Heroes**: every winning creature is saved: normalised strokes, name, kind, level, epitaph, date. Cap 300. The gallery is sketchbook pages with each hero idling with line boil. Tapping one opens a blank page where it lives, waves, and can be poked and dragged. That page must feel precious and cost almost nothing to build.
-- **Doodle Pad**: sandbox. Blank paper and Little Guy, a pencil-drawn palette to drop any hazard, toggles for water, wind and gravity, and infinite ink.
-- **Pencil Case**: cosmetic pencils unlocked by badges: Graphite (default), Blue Ballpoint, Wax Crayon, Felt Marker, Chalk on blackboard paper, Rainbow. Each changes stroke texture and voice timbre and nothing else.
+## 15. Home, settings and accessibility
 
-## 13. Progression
-
-- **Chapters**: the next chapter opens when 4 of the current 5 levels are cleared. The finale needs all of Chapter 5.
-- **Badges** fill the Pencil Case at 10, 25, 45, 60 and 75 badges.
-- **Sumo and Daily** unlock after Chapter 1. The Doodle Pad unlocks after 1-5.
-
-## 14. Onboarding and hints
-
-- **Words**: one handwritten title per level, plus at most one handwritten hint on the first level of each chapter (for example *zigzags are springy* on 2-1). That is all the text.
-- **Teaching**: every new mark is taught by a level where using it almost guarantees a win, and the nameplate echoes it ("the Springy").
-- **Adaptive ghost hint**: after three fails on a level, a faint non-photo-blue sketch of a reference solution's body (with no positions given away) fades in for 2 s.
-
-## 15. Settings and accessibility
-
-- Sound, music and voices volumes.
-- **Gentle mode**: world speed 0.7×, double ink, 2.0 s drying.
-- **Reduced motion**: no line boil, no screen shake, no zoom on replays. Respect `prefers-reduced-motion` by default.
-- Intent lines on or off.
-- Left-handed layout (mirrored HUD).
-- Haptics on or off (Android `navigator.vibrate` at birth and on big impacts).
-- Success and failure differ by shape (✓ stamp and ✗ scribble) as well as colour.
+- **Home** is the title screen: his house, and the doodles who live with him, napping, squabbling, riding on each other and waving. It follows the clock: day, dusk, night.
+- **Tap a doodle**: its name (yours to change), what it is, how far it has walked. Take it for a walk, dare somebody with it, patch it up, or let it go.
+- **Plasters** stay where it was hurt.
+- **The letterbox** has one letter a day from somebody at Home, with a small present and the day's wish. There is no streak to lose.
+- **Settings**: sound, music, buzz, calm. **Calm** turns off line boil, screen shake and big transitions, and is on by itself when the phone asks for reduced motion.
+- Good and bad news differ by shape and word as well as colour.
 
 ## 16. Save data
 
-Stored in localStorage behind one versioned schema, with try/catch on every read and write; the game runs fine with storage empty or unavailable. It holds: unlocks, badges per level, Hall entries, daily stamps, settings and selected pencil.
+One versioned record in localStorage under `drew2` (`src/walk/store.ts`), with try/catch on every read and write; the game runs with storage empty or blocked. It holds the doodles (their ink packed as text), the Field Guide, crayons, records, settings and what was bought. Nothing leaves the phone unless the player sends it. On Android the phone's own backup carries it to a new phone.
 
-## 17. Deliberately absent
+## 17. Money
 
-These are absent on purpose, so the energy goes to the things that make Drew itself:
+Nothing is sold that helps you win, and nothing interrupts.
 
-- recognising what a drawing depicts
-- static or dead ink
-- steering creatures after birth
-- scoring for using less ink
-- timers on menus
-- energy systems, currencies, ads, loot
-- text tutorials
+| What | How |
+|---|---|
+| **Adverts you ask for** | a second wind once per walk, or a rare crayon on loan for a day. Never in the first four walks. The button exists only when an advert is ready |
+| **The Art Box** (about $4, once) | every crayon there is, and second winds without adverts |
+| **Crayon packs** (about $1 each) | Sweet Shop, Wild |
+
+- **Everybody is treated as a child**: no tracking, no personal adverts, nothing above a "G" rating, no advertising id. That costs some advert income and buys a game that never asks anyone's age and can be given to anyone.
+- Prices come from Google Play. On the web there is no shop at all.
+- The code: `src/walk/shop.ts` decides, `src/walk/phone.ts` talks to Google. Releasing: `docs/release.md`.
+
+## 18. Deliberately absent
+
+- steering a creature after its birth
+- static or dead ink: a line across a hole has eyes
+- a currency, energy, loot, streaks that punish, banners, adverts nobody asked for
+- a subscription, until something new arrives every week
+- a public gallery: people will draw rude things, and private links need no moderation
+- accounts and a server

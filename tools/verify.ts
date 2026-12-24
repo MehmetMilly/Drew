@@ -198,24 +198,57 @@ if (want('base')) {
   add('distinct bodies (each pair ≥20% on a metric)', same.length ? same.join(', ') : '15/15 pairs distinct', !same.length);
 }
 
-// ---- Sumo ladder (levels.md §6): every opponent beaten by two or more hero kinds
-if (want('modes') && !process.argv.some((a) => a.startsWith('--only='))) {
-  const { checkOpponent, OPPONENTS } = await import('./sumocheck');
-  OPPONENTS.forEach((o, k) => {
-    const r = checkOpponent(k);
-    add(`sumo ${k + 1} ${o.name}`, `beaten by ${r.kinds.length ? r.kinds.join(', ') : 'nothing'}`, r.kinds.length >= 2);
-  });
+// ---- the Long Walk: a robot walks it with strangers' doodles (tools/walkbot.ts)
+if (want('walk') && !process.argv.some((a) => a.startsWith('--only='))) {
+  const { play } = await import('./walkbot');
+  const N = quick ? 12 : 40;
+  const out: { m: number; ms: number; cause: string }[] = [];
+  let crash = 0;
+  for (let k = 1; k <= N; k++) {
+    try {
+      out.push(play(k, 0.7, { maxT: 200 }));
+    } catch (e) {
+      if (!crash++) console.log(e);
+    }
+  }
+  const ms = out.map((o) => o.m).sort((x, y) => x - y);
+  const causes = new Set(out.map((o) => o.cause));
+  add(`the walk (${N} robot walks)`, `crash ${crash}, median ${ms[ms.length >> 1]} m, shortest ${ms[0]} m, ${causes.size} ways to go`, !crash && ms[ms.length >> 1] >= 180 && ms[ms.length >> 1] <= 450 && ms[0] >= 40 && causes.size >= 4);
+  const slow = Math.max(...out.map((o) => o.ms));
+  add('the walk: step time (Node)', `mean ${(out.reduce((x, o) => x + o.ms, 0) / out.length).toFixed(2)} ms, worst walk ${slow.toFixed(2)} ms`, slow < 3);
+  const twice = [3, 17].map((k) => [play(k, 0.7, { maxT: 60 }), play(k, 0.7, { maxT: 60 })].map((o) => o.log.join('|')));
+  add('the walk: same seed, same walk', twice.every(([x, y]) => x === y) ? '2/2 the same' : 'DIFFERENT', twice.every(([x, y]) => x === y));
 }
 
-// ---- Daily Doodle: every allowed arena × modifier pair has a drawing that obeys it and wins
-if (want('modes') && !process.argv.some((a) => a.startsWith('--only='))) {
-  const { checkPair } = await import('./dailycheck');
-  const { ARENAS, MODIFIERS } = await import('../src/levels/daily');
-  ARENAS.forEach((a, i) => {
-    const bad = MODIFIERS.map((m, k) => (a.no?.includes(m.id) ? null : checkPair(i, k) ? null : m.name)).filter(Boolean);
-    const n = MODIFIERS.length - (a.no?.length ?? 0);
-    add(`daily ${a.name}`, bad.length ? `no winner with ${bad.join(', ')}` : `${n} modifiers winnable`, !bad.length);
-  });
+// ---- dares (tools/duelbot.ts): always over, never decided by who drew first
+if (want('duel') && !process.argv.some((a) => a.startsWith('--only='))) {
+  const { fight } = await import('./duelbot');
+  const N = quick ? 40 : 160;
+  const out = Array.from({ length: N }, (_, k) => fight(k + 1));
+  const done = out.filter((o) => o.winner !== null);
+  const first = done.filter((o) => o.winner === 0).length / done.length;
+  const t = done.map((o) => o.t).sort((x, y) => x - y);
+  add(`dares (${N} fights)`, `${N - done.length} unfinished, first wins ${Math.round(first * 100)}%, median ${t[t.length >> 1].toFixed(1)} s, longest ${t[t.length - 1].toFixed(1)} s`, done.length === N && first > 0.38 && first < 0.62 && t[t.length - 1] < 25);
+  add('dares: same seed, same fight', [1, 2, 3].every((k) => fight(k).hash === out[k - 1].hash) ? '3/3 the same' : 'DIFFERENT', [1, 2, 3].every((k) => fight(k).hash === out[k - 1].hash));
+}
+
+// ---- reading strangers' doodles: one creature each, with colour in it
+if (want('duel') && !process.argv.some((a) => a.startsWith('--only='))) {
+  const { cats, doodle } = await import('./walkbot');
+  let n = 0,
+    one = 0,
+    bare = 0;
+  for (const c of cats)
+    for (let k = 0; k < 12; k++) {
+      const s = doodle(c, k, 0.7).map((l) => l.map((p, i) => ({ x: p.x + 400, y: p.y + 600, t: i * 0.02 })));
+      const made = new World({ floor: false }).addStrokes(s, 0, 0, true);
+      const xs = s.flat().map((p) => p.x),
+        ys = s.flat().map((p) => p.y);
+      n++;
+      if (made.length === 1) one++;
+      if (made.reduce((q, cr) => q + cr.rooms.reduce((x, r) => x + r.area, 0), 0) < 0.12 * (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))) bare++;
+    }
+  add(`reading ${n} real doodles`, `${Math.round((100 * one) / n)}% are one creature, ${Math.round((100 * bare) / n)}% have no colour`, one / n >= 0.9 && bare / n <= 0.09);
 }
 
 // ---- levels (levels.md §3): refs win, robust under jitter, lazy baselines fail, pacing
@@ -264,7 +297,7 @@ if (!skipBrowser && want('browser')) {
 if (!skipBrowser && want('browser')) {
   const { browserPerf } = await import('./perfbrowser');
   const p = await browserPerf(4);
-  add(`browser fps @ ${p.particles} particles, 4× CPU throttle`, `${p.fps.toFixed(1)} fps, p95 ${p.p95.toFixed(1)} ms`, p.fps >= 57 && p.p95 <= 17.5);
+  add('the walk in a browser, 4× CPU throttle', `${p.fps.toFixed(1)} fps, p95 ${p.p95.toFixed(1)} ms (${p.metres} m walked)`, p.fps >= 57 && p.p95 <= 17.5 && p.metres > 8);
 }
 
 if (partArg) console.log('@@' + JSON.stringify(rows));

@@ -1,6 +1,6 @@
 // Money (design.md §17): three things to buy once, and adverts only the player asks for.
 // Prices come from the shop itself on the phone. On the web there is nothing to sell, so the
-// whole counter is hidden there. The native side is wired in src/walk/native.ts.
+// whole counter is hidden there. The native side is wired in src/walk/phone.ts.
 import { CRAYONS } from '../render/crayons';
 import { crayonBox, keep, save } from './store';
 
@@ -16,7 +16,8 @@ export interface Product {
 export interface Till {
   prices(): Promise<Record<string, string>>;
   buy(id: string): Promise<boolean>;
-  restore(): Promise<string[]>;
+  /** what this account has paid for, on any phone */
+  owned(): Promise<string[]>;
   /** show an advert the player asked for; true when they earned the reward */
   advert(): Promise<boolean>;
   advertReady(): boolean;
@@ -35,12 +36,12 @@ class Shop {
 
   async open(t: Till) {
     this.till = t;
-    try {
-      this.price = await t.prices();
-      for (const id of await t.restore()) this.give(id);
-    } catch {
-      /* no shop today */
-    }
+    await Promise.all([this.recheck(), t.prices().then((p) => (this.price = p)).catch(() => {})]);
+  }
+
+  /** Whatever was paid for, here or on another phone, or with cash that took a while. */
+  async recheck() {
+    for (const id of (await this.till?.owned().catch(() => [])) ?? []) if (GOODS.some((g) => g.id === id) && !save().owned.includes(id)) this.give(id);
   }
 
   owns(id: string) {

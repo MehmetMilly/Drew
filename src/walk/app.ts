@@ -145,6 +145,28 @@ export class App {
     requestAnimationFrame((t) => this.frame(t));
   }
 
+  /** The phone's back button. False when there is nowhere further back to go. */
+  goBack(): boolean {
+    if (this.wiping) return true;
+    const film = this.ui.querySelector<HTMLElement>('.cinema.in button');
+    if (film) film.click();
+    else if (this.mode === 'walk') {
+      if (this.game.paused) this.sheets.close();
+      else if (this.game.idle) this.wipe(() => this.goHome());
+      else this.pause();
+    } else if (this.mode === 'over' || this.mode === 'duel') this.wipe(() => this.goHome());
+    else if (this.mode === 'band') this.endBand();
+    else if (this.sheets.open) this.sheets.close();
+    else return false;
+    return true;
+  }
+
+  /** A dare that was tapped in a chat and opened the app. */
+  openLink(url: string) {
+    const i = url.indexOf('#d=');
+    if (i >= 0) location.hash = url.slice(i);
+  }
+
   private get atHome() {
     return this.mode === 'home' || this.mode === 'band';
   }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the themed icon: Milo's outline with two eyes and a grin cut out -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M33,36 C32,33 35,32 37,34 L44,39 C50,37 58,37 64,39 L71,33 C73,31 76,32 75,35 C74,42 75,50 76,58 C76,66 74,72 70,74 C60,77 48,77 38,74 C34,72 32,66 32,58 C33,50 34,43 33,36 Z M45,48 a5,6 0 1,0 0.1,0 Z M62,48 a5,6 0 1,0 0.1,0 Z M44,65 C50,68 58,68 64,65 C62,73 46,73 44,65 Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M45,52 a2,2.4 0 1,0 0.1,0 Z M62,52 a2,2.4 0 1,0 0.1,0 Z"/>
+</vector>

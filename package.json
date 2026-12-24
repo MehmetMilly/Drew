@@ -12,7 +12,10 @@
     "metrics": "tsx tools/metrics.ts",
     "shots": "tsx tools/shots.ts",
     "shots:live": "tsx tools/liveshots.mts",
-    "mix": "tsx tools/mixcheck.mts"
+    "mix": "tsx tools/mixcheck.mts",
+    "store": "tsx tools/store.mts",
+    "android": "npm run build && cap sync android && cd android && ./gradlew assembleDebug",
+    "android:release": "npm run build && cap sync android && cd android && ./gradlew bundleRelease"
   },
   "keywords": [
     "game",
@@ -31,6 +34,7 @@
   "license": "ISC",
   "type": "module",
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.4",
     "tsx": "^4.23.15",
@@ -43,6 +47,14 @@
   },
   "private": true,
   "dependencies": {
+    "@capacitor-community/admob": "^9.1.2",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
+    "@capgo/native-purchases": "^9.0.1",
     "mp4-muxer": "^5.2.2"
   }
 }

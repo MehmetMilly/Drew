@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 
 type Row = { check: string; result: string; pass: boolean };
-const PARTS = ['levels0', 'levels1', 'levels2', 'modes', 'motion', 'walk', 'base'];
+const PARTS = ['levels0', 'levels1', 'levels2', 'walk', 'motion', 'duel', 'base'];
 
 function part(name: string): Promise<Row[]> {
   return new Promise((done) => {
@@ -28,7 +28,7 @@ export async function runParts(): Promise<never> {
     }),
   );
   results.set('browser', await part('browser'));
-  const rows = ['base', 'motion', 'modes', 'walk', 'levels0', 'levels1', 'levels2', 'browser'].flatMap((n) => results.get(n) ?? []);
+  const rows = ['base', 'motion', 'walk', 'duel', 'levels0', 'levels1', 'levels2', 'browser'].flatMap((n) => results.get(n) ?? []);
   console.log('\n| check | result | pass |\n|---|---|---|');
   for (const r of rows) console.log(`| ${r.check} | ${r.result} | ${r.pass ? 'PASS' : 'FAIL'} |`);
   const ok = rows.every((r) => r.pass);

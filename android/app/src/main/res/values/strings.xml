@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Drew</string>
+    <string name="title_activity_main">Drew</string>
+    <string name="package_name">com.drewgame.app</string>
+    <string name="custom_url_scheme">com.drewgame.app</string>
+    <!-- Google's public test id. Replace with Drew's own AdMob app id before release (docs/release.md) -->
+    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+</resources>

@@ -2,7 +2,7 @@
 // draw, births, and everything that gets shouted. The rules are in sim/walk.ts.
 import { DUEL, META, WALK, WALKVIEW, WORLD } from '../tuning';
 import { World, type SimEvent } from '../sim/world';
-import { metres, startWalk, type Friend, type Hurdle, type WalkDef, type WalkRun } from '../sim/walk';
+import { metres, startWalk, type Friend, type Hurdle, type Sign, type WalkDef, type WalkRun } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
 import { startDuel } from '../sim/duel';
 import type { Creature } from '../sim/creature';
@@ -78,6 +78,9 @@ export interface WalkHooks {
 }
 
 const DT = WORLD.dt;
+
+/** What the board on the door says, one house every thousand metres. */
+const MOVED = ['we moved!', 'moved again!', 'so sorry!', 'not here!', 'nearly!', 'still no!', 'ha ha!', 'go away!', 'last one!', 'oops, no!'];
 
 export class WalkGame {
   world!: World;
@@ -157,6 +160,8 @@ export class WalkGame {
     this.best = def.best ?? 0;
     this.reset(w);
     if (this.best > 60) this.R.signs.push({ x: this.best * WALK.metre, y: NaN, kind: 'best', text: 'best!' });
+    this.homeSeen = this.movedSeen = 0;
+    MOVED.forEach((text, k) => this.R.signs.push({ x: (k + 1) * 1000 * WALK.metre, y: NaN, kind: 'home', text }));
     for (const g of def.graves ?? []) this.R.signs.push({ x: g.metres * WALK.metre, y: NaN, kind: 'grave', text: g.text });
     this.painter.guyAct = carry ? 'none' : 'wave';
   }
@@ -749,12 +754,44 @@ export class WalkGame {
     return D.fighters.get(cr.id)?.move === 'windup' ? 'strain' : 'angry';
   }
 
+  /** Every thousand metres he finds the house. Every time, they have moved. */
+  private house(s: Sign) {
+    const land = this.world.land!,
+      g = this.world.guy!;
+    if (isNaN(s.y)) {
+      if (s.x + 500 > this.R.genX) return;
+      // it wants a level bit of ground to stand on
+      for (let x = s.x; x < s.x + 380; x += 20) {
+        const ys = [-120, -60, 0, 60, 120].map((d) => land.y(x + d));
+        if (!ys.every(isFinite) || Math.max(...ys) - Math.min(...ys) > 12) continue;
+        s.x = x;
+        s.y = Math.max(...ys);
+        return;
+      }
+      s.x += 380;
+      return;
+    }
+    if (!g.alive) return;
+    const d = s.x - guyCentre(this.world, g).x;
+    const k = Math.round(s.x / WALK.metre / 1000);
+    if (d < 330 && d > 0 && this.homeSeen < k) (this.homeSeen = k), this.guySays(k === 1 ? 'HOME!!!' : 'home?');
+    if (d < -20 && this.movedSeen < k) {
+      this.movedSeen = k;
+      this.guySays(k === 1 ? 'they MOVED?!' : k === 2 ? 'AGAIN?!' : '...', 0.2);
+      this.painter.fx.burst(s.x, s.y - 150, 26, '#F2C230', { speed: 260, r: 6 });
+      this.hooks.place('nobody home');
+    }
+  }
+  private homeSeen = 0;
+  private movedSeen = 0;
+
   private after(now: number, dt: number) {
     const w = this.world,
       R = this.R,
       g = w.guy!;
     // flags want the ground's height once it is laid
-    for (const s of R.signs) if (isNaN(s.y) && s.x < R.genX) s.y = isFinite(w.land!.y(s.x)) ? w.land!.y(s.x) : w.land!.y(s.x - 60);
+    for (const s of R.signs) if (s.kind === 'home') this.house(s);
+    for (const s of R.signs) if (s.kind !== 'home' && isNaN(s.y) && s.x < R.genX) s.y = isFinite(w.land!.y(s.x)) ? w.land!.y(s.x) : w.land!.y(s.x - 60);
     const m = metres(w);
     if (m !== this.lastM) {
       if (m > this.lastM) R.ink = Math.min(WALK.inkMax, R.ink + (m - this.lastM) * WALK.inkPerMetre);

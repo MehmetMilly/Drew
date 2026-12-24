@@ -581,7 +581,7 @@ export function drawNibblers(g: Ctx, D: DuelRun, t: number, now: number, base: n
   }
 }
 
-function eraserAt(g: Ctx, x: number, y: number, rot: number, k: number, flip: number, eye: { x: number; y: number }) {
+export function eraserAt(g: Ctx, x: number, y: number, rot: number, k: number, flip: number, eye: { x: number; y: number }) {
   const H = 300,
     W = 158;
   g.save();

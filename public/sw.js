@@ -1,6 +1,6 @@
 // Offline play (design: PWA). Install caches the page and everything it links;
 // hashed assets are cache-first, the page itself network-first with a cached fallback.
-const CACHE = 'drew-v1';
+const CACHE = 'drew-v2';
 self.addEventListener('install', (e) => {
   e.waitUntil(
     (async () => {
