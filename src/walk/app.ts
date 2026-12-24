@@ -1,14 +1,16 @@
 // The app: Home and the walk on one screen, and the paper on top of them.
 import { attachPen } from '../input/pen';
 import { crayon, CRAYONS, crayonById } from '../render/crayons';
-import { META } from '../tuning';
+import { CLIP, META } from '../tuning';
 import { secondWind, type Friend } from '../sim/walk';
 import { guyCentre } from '../sim/littleguy';
 import { openBook } from './book';
 import { openBox } from './box';
-import { dareCard, doodleCard, foughtCard, letterCard, overCard, pauseCard, settingsCard } from './cards';
-import { dareLink, dareWords, takeDare, type Dare } from './dares';
+import { clipCard, dareCard, doodleCard, foughtCard, letterCard, overCard, pauseCard, settingsCard } from './cards';
+import { dareLink, dareWords, SITE, takeDare, type Dare } from './dares';
 import { HOUSE_NAMES, houseLevel } from './cottage';
+import { Recorder, type Segment } from './clip';
+import { drawCard, type CardText } from './clipcard';
 import { button, el, icon, m, Sheets, uiSound } from './dom';
 import { ear, listen, type Band } from './ear';
 import { WalkGame, type Companion, type Drawn, type RunEnd } from './game';
@@ -51,10 +53,15 @@ export class App {
   private band: Band | null = null;
   private song = 0;
   private wiping = false;
+  private rec: Recorder;
+  /** the stretches of this run worth keeping */
+  private bits: Segment[] = [];
+  private clipping: Promise<Blob | null> | null = null;
 
   constructor(sky: HTMLCanvasElement, page: HTMLCanvasElement, private ui: HTMLElement) {
     this.screen = new Screen(sky, page);
     const S = save();
+    this.rec = new Recorder(this.screen);
     this.sheets = new Sheets(ui);
     this.game = new WalkGame(this.screen, {
       metres: (v) => this.metres(v),
@@ -62,10 +69,12 @@ export class App {
       born: (first) => {
         buzz(first ? 'born' : 'tap');
         if (first) this.underWay();
+        if (first && this.rec.running) this.bit(this.rec.now - CLIP.birthBefore, this.rec.now + CLIP.birthAfter);
       },
       over: (r) => this.over(r),
       sound: (e, w) => {
         ear.on.event(e, w);
+        if (e.type === 'guyDied' || e.type === 'out') this.bit(this.rec.now - CLIP.endBefore, this.rec.now + CLIP.endAfter);
         if (e.type === 'boom' || e.type === 'guyDied') buzz('boom');
         else if (e.type === 'shatter' || e.type === 'stamp') buzz('knock');
       },
@@ -156,7 +165,10 @@ export class App {
       this.band?.frame();
       if (this.home.band && this.band) this.home.band.beat = this.band.beat;
       this.home.frame(now, dt);
-    } else this.game.frame(now, dt);
+    } else {
+      this.game.frame(now, dt);
+      if (this.screen.easy || this.game.drawing) this.rec.frame();
+    }
     this.screen.adapt(performance.now() - t0);
     this.ui.classList.toggle('night', placeAt(this.atHome ? 0 : this.game.view.x + 200).a.night);
   }
@@ -192,6 +204,61 @@ export class App {
     };
   }
 
+  // ---------------------------------------------------------------------- clips
+
+  private bit(from: number, to: number) {
+    if (!this.rec.running) return;
+    this.bits.push([from, to]);
+    this.rec.hold(from, to);
+  }
+
+  private roll() {
+    this.bits = [];
+    this.clipping = null;
+    this.rec.over = (g) => {
+      if (this.mode !== 'walk' || this.game.idle) return;
+      g.font = '92px "Gochi Hand", cursive';
+      g.textAlign = 'left';
+      g.lineJoin = 'round';
+      const t = `${this.game.metresNow} m`;
+      g.strokeStyle = '#fff';
+      g.lineWidth = 14;
+      g.strokeText(t, 40, 118);
+      g.fillStyle = '#1B1B1F';
+      g.fillText(t, 40, 118);
+    };
+    this.rec.start();
+  }
+
+  /** Put the best bits together while the card is being read. */
+  private cutClip(t: CardText): (() => void) | null {
+    if (!this.rec.running || !this.bits.length) return null;
+    const bits = this.bits;
+    const last = Math.max(...bits.map((b) => b[1]));
+    // let the last bit finish first
+    this.clipping = new Promise<void>((r) => setTimeout(r, Math.max(0, (last - this.rec.now) * 1000))).then(() => this.rec.cut(bits, drawCard(t)));
+    return () => {
+      const wait = setTimeout(() => this.toast('cutting...'), 250);
+      void this.clipping!.then((b) => {
+        clearTimeout(wait);
+        if (!b) return this.toast('no clip this time');
+        const file = new File([b], 'drew.mp4', { type: 'video/mp4' });
+        clipCard(document.body, file, {
+          share: async () => {
+            const r = await share({ text: t.share, file });
+            if (r === 'failed') {
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(file);
+              a.download = file.name;
+              a.click();
+              this.toast('saved to your downloads');
+            }
+          },
+        });
+      });
+    };
+  }
+
   // ------------------------------------------------------------------- the walk
 
   private setOff(with_: Doodle | null, place?: number) {
@@ -223,6 +290,7 @@ export class App {
       },
       with_ && this.companion(with_),
     );
+    this.roll();
     ear.on.scene(this.game.world, 'walk');
     this.hud.classList.add('off');
     this.metresEl.firstChild!.textContent = '0';
@@ -359,7 +427,7 @@ export class App {
     const sheet = overCard(this.sheets, { ...r, best }, new Set(this.staying.keys()), won, stubsWas, {
       again: () => this.wipe(() => this.setOff(null)),
       home: () => this.wipe(() => this.goHome([...this.staying.values()])),
-      clip: null,
+      clip: r.metres < 5 ? null : this.cutClip(this.walkCard(r)),
       wind: label ? { label, go: () => void this.wind() } : null,
       toggle: (d, stay) => (stay ? this.moveIn(d) : this.moveOut(d)),
       found,
@@ -368,6 +436,12 @@ export class App {
     ear.on.over(best);
     if (best) setTimeout(() => (ear.on.ui('best'), buzz('knock')), 420);
     if (won.length) setTimeout(() => ear.on.ui('unlock'), 800);
+  }
+
+  private walkCard(r: RunEnd): CardText {
+    const star = r.cast.find((d) => d.wished) ?? r.cast.find((d) => d.somebody) ?? r.cast[0];
+    const what = star?.label && star.p > META.sure ? aThing(star.label) : 'whatever this is';
+    return { star: star ?? null, title: star?.name ?? 'Nobody', sub: what, big: `${r.metres} m`, share: `${star?.name ?? 'It'}, ${what}, made it ${r.metres} m. Drawn in Drew: ${SITE}` };
   }
 
   private async wind() {
@@ -513,6 +587,7 @@ export class App {
     this.game.wish = null;
     this.game.taken = new Set([...save().friends.map((f) => f.name), foe.name]);
     this.game.startDare({ id: foe.id, name: foe.name, strokes: fit(foe.strokes, 240), color: foe.color, label: foe.label, p: foe.p, temper: foe.temper, scars: [] }, Math.floor(Math.random() * 1e9));
+    this.roll();
     ear.on.scene(this.game.world, 'duel');
     this.title.textContent = '';
     this.title.append(
@@ -552,6 +627,7 @@ export class App {
       again: () => this.wipe(() => this.ring(foe)),
       home: () => this.wipe(() => this.goHome()),
       send: () => own && void this.send(own, foe.name),
+      clip: this.cutClip({ star: won ? mine : foe, title: won ? mine.name : foe.name, sub: `pushed ${won ? foe.name : mine.name} off the page`, big: bonks === 1 ? '1 bonk' : `${bonks} bonks`, share: `${won ? mine.name : foe.name} pushed ${won ? foe.name : mine.name} off the page. Drawn in Drew: ${SITE}` }),
     });
   }
 

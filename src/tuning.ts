@@ -761,6 +761,22 @@ export const DUEL = {
   cardGround: 0.5, // where the ground is on screen once the card is up
 };
 
+/** The clip of a walk or a dare (design.md §12, src/walk/clip.ts). */
+export const CLIP = {
+  fps: 30,
+  bitrate: 6e6,
+  patience: 1600, // ms an encoder gets to answer before the next one is tried
+  queue: 10, // frames waiting for the encoder: more than this and one is skipped
+  keyEvery: 15, // frames between key frames: cuts can only land on those
+  memory: 13, // s kept at any time
+  low: 0.56, // which part of a tall screen the 9:16 picture shows: 0 its top, 1 its bottom
+  birthBefore: 0.7, // s of the first birth...
+  birthAfter: 2.3,
+  endBefore: 5, // ...and of the end
+  endAfter: 1.7,
+  card: 1.8, // s the name card stays
+};
+
 /** What carries over between walks. */
 export const META = {
   friendsMax: 80,

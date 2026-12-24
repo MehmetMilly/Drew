@@ -17,7 +17,7 @@ export interface Subject {
 }
 
 /** Paint `s` to fit a box of `size` css px, standing on its lower edge. */
-export function portrait(key: string, s: Subject, size: number, mood: Mood = 'happy', dpr = Math.min(2.5, globalThis.devicePixelRatio || 1)): HTMLCanvasElement {
+export function portrait(key: string, s: Subject, size: number, mood: Mood = 'happy', dpr = Math.min(2.5, globalThis.devicePixelRatio || 1), most = 1.1): HTMLCanvasElement {
   const id = `${key}|${s.color}|${size}|${mood}|${s.scars?.length ?? 0}`;
   const hit = cache.get(id);
   if (hit) return copy(hit, size);
@@ -33,7 +33,7 @@ export function portrait(key: string, s: Subject, size: number, mood: Mood = 'ha
     for (const cr of made)
       for (const i of cr.ids) (x0 = Math.min(x0, w.P.x[i])), (x1 = Math.max(x1, w.P.x[i])), (y0 = Math.min(y0, w.P.y[i])), (y1 = Math.max(y1, w.P.y[i]));
     const pad = 16;
-    const k = Math.min(1.1, size / (x1 - x0 + pad * 2), size / (y1 - y0 + pad * 2));
+    const k = Math.min(most, size / (x1 - x0 + pad * 2), size / (y1 - y0 + pad * 2));
     g.setTransform(k * dpr, 0, 0, k * dpr, (size / 2 - ((x0 + x1) / 2) * k) * dpr, (size - (y1 + pad * 0.7) * k) * dpr);
     if (s.scars?.length) painter!.patch(made[0], s.scars.map(([x, y]) => ({ x: 400 + x, y: 700 + y })));
     w.t += 20;

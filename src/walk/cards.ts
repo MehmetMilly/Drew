@@ -178,8 +178,28 @@ export function dareCard(S: Sheets, d: Doodle, a: { send(): void; tryIt(): void;
   );
 }
 
+/** The clip, playing, over everything. */
+export function clipCard(root: HTMLElement, file: File, a: { share(): void }) {
+  const v = el('video', '');
+  v.src = URL.createObjectURL(file);
+  v.loop = v.autoplay = v.playsInline = true;
+  const box = el('div', 'cinema');
+  const close = () => {
+    v.pause();
+    URL.revokeObjectURL(v.src);
+    box.classList.remove('in');
+    setTimeout(() => box.remove(), 220);
+  };
+  box.append(el('div', 'screen', [v]), el('div', 'row', [button({ icon: 'close', cls: 'btn round', aria: 'Close', tap: close }), button({ icon: 'share', label: 'share', cls: 'btn main', tap: a.share })]));
+  v.onclick = () => (v.muted = !v.muted);
+  (root.querySelector('#ui') ?? root).append(box);
+  void box.offsetWidth;
+  box.classList.add('in');
+  void v.play().catch(() => ((v.muted = true), v.play().catch(() => {})));
+}
+
 /** How a dare went. */
-export function foughtCard(S: Sheets, o: { won: boolean; mine: Drawn; foe: { name: string; strokes: { x: number; y: number }[][]; color: number }; bonks: number; movesIn: boolean }, a: { again(): void; home(): void; send(): void }) {
+export function foughtCard(S: Sheets, o: { won: boolean; mine: Drawn; foe: { name: string; strokes: { x: number; y: number }[][]; color: number }; bonks: number; movesIn: boolean }, a: { again(): void; home(): void; send(): void; clip: (() => void) | null }) {
   const { won, mine, foe } = o;
   const w = won ? mine : foe,
     l = won ? foe : mine;
@@ -191,7 +211,7 @@ export function foughtCard(S: Sheets, o: { won: boolean; mine: Drawn; foe: { nam
   if (o.movesIn) kids.push(el('div', 'hintline', `${foe.name} is moving in with you`));
   if (won) kids.push(el('div', 'row', [button({ icon: 'share', label: 'dare them back', cls: 'btn main', tap: a.send })]));
   const home = button({ icon: 'home', cls: 'btn round', aria: 'Home', tap: a.home });
-  kids.push(el('div', 'row', [home, button({ icon: 'again', label: 'again', cls: won ? 'btn plain' : 'btn main', tap: a.again })]));
+  kids.push(el('div', 'row', [home, button({ icon: 'again', label: 'again', cls: won ? 'btn plain' : 'btn main', tap: a.again }), ...(a.clip ? [button({ icon: 'clip', cls: 'btn round', aria: 'See the clip', tap: a.clip })] : [])]));
   return S.show(kids, { cls: 'over fight', stay: true });
 }
 

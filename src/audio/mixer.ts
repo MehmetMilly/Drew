@@ -101,6 +101,10 @@ export function initOffline(c: OfflineAudioContext) {
   build(c);
 }
 
+/** Everything that reaches the speaker passes here: the clip recorder listens in. */
+let out: GainNode | null = null;
+export const lastNode = () => out;
+
 function build(c: BaseAudioContext) {
   // shared white noise (2 s, mono, seeded so it is the same every run)
   noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
@@ -131,7 +135,8 @@ function build(c: BaseAudioContext) {
   limiter.attack.value = 0.003;
   limiter.release.value = 0.12;
   const master = g(LEVEL.master);
-  master.connect(limiter).connect(g(0.92)).connect(c.destination); // room for what slips past its attack
+  const last = (out = g(0.92));
+  master.connect(limiter).connect(last).connect(c.destination); // room for what slips past its attack
 
   const music = g(LEVEL.music);
   const musicLP = lp(20000);

@@ -18,7 +18,7 @@ export class Screen {
   onResize: (() => void)[] = [];
 
   constructor(
-    private back: HTMLCanvasElement,
+    readonly back: HTMLCanvasElement,
     readonly canvas: HTMLCanvasElement,
   ) {
     this.bg = back.getContext('2d', { alpha: false })!;
@@ -53,6 +53,11 @@ export class Screen {
     if (key === this.skyKey) return;
     this.skyKey = key;
     paintSky(this.bg, this.back.width, this.back.height, this.back.width / this.w, a, b, Math.round(t * 24) / 24);
+  }
+
+  /** The phone has time to spare. */
+  get easy() {
+    return this.avg < 9;
   }
 
   /** Called with the ms of work each frame took. */

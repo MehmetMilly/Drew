@@ -762,6 +762,50 @@ input:focus-visible {
   margin-top: 3vh;
 }
 
+/* ---- the clip */
+.cinema {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: calc(var(--t) + 6px) 18px calc(var(--b) + 16px);
+  background: rgba(27, 27, 31, 0.86);
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity 200ms;
+}
+.cinema.in {
+  opacity: 1;
+}
+.cinema .screen {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  transform: rotate(-1.2deg) scale(0.9);
+  transition: transform 320ms var(--pop);
+}
+.cinema.in .screen {
+  transform: rotate(-1.2deg);
+}
+.cinema video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 9 / 16;
+  background: var(--ink);
+  border: 6px solid var(--paper);
+  border-radius: 22px;
+}
+.cinema .row {
+  flex: none;
+  width: min(100%, 400px);
+  margin: 0;
+}
+
 /* ---- post */
 .letter {
   font-size: 25px;
