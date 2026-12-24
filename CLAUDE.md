@@ -59,6 +59,8 @@ Each fact lives in exactly one doc. When play reveals a doc is wrong, fix the do
 - `npx tsx tools/monkey.mts [seconds] [seed]`: three careless players mash the real page; nothing may break
 - `npx tsx tools/appcheck.mts`: the Android side (shop, adverts, sharing, back button, links) against a stand-in phone
 - `npx tsx tools/walkbot.ts [runs]`, `tools/walkkinds.ts`, `tools/duelbot.ts [fights]`: robots that play walks, single problems and dares
+- `npx tsx tools/looks.mts <out dir> band:7 home:12:night dare:lion:hat big:cat end:fell ...`: one moment posed and filmed as a contact sheet
+- `npx tsx tools/playthrough.mts <out dir> [seconds] [seed] [webkit|chromium] [friends]`: an ordinary person's first minutes, filmed
 - `npm run shots`: classic scenes and frame strips into `review/`
 - `npm run shots:live`: drives the real toy page with a mouse pen and writes `review/live-pen.png`
 - `npm run mix`: plays four levels headless and prints per-bus loudness against the audio.md §7 mix targets

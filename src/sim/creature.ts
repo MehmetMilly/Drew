@@ -230,6 +230,8 @@ export interface Creature {
   skins: number[];
   /** original strokes (for Hall, ghosts, grafting) */
   strokes: { x: number; y: number }[][];
+  /** all of it in drawing order, with what has no physics: eyes, a mouth, stripes. This is what is kept */
+  page: { x: number; y: number }[][];
   /** the walk: in a leap until this time, carried forward at vx */
   leapUntil: number;
   leapVx: number;

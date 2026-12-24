@@ -198,7 +198,7 @@ function choose(w: World, cr: Creature, c: { x: number; y: number }): Doing {
   }
   if (pal && r > 0.7) return { kind: 'visit', until: w.t + 6 + 4 * q, x: at(w.centroid(pal).x + (c.x < w.centroid(pal).x ? -1 : 1) * (pal.stats.w + cr.stats.w) * 0.55), with: pal.id };
   // nobody likes standing in somebody else: the roomiest of a few spots
-  const space = (x: number) => others.reduce((m, o) => Math.min(m, Math.abs(w.centroid(o).x - x) - (o.stats.w + cr.stats.w) * 0.4), 400);
+  const space = (x: number) => roomAt(w, cr, others, x);
   if (r > 0.42 || space(c.x) < 0) {
     const spots = [q - 0.5, 0.5 - mind(w, cr, 4), mind(w, cr, 5) - 0.5, mind(w, cr, 6) - 0.5, 0.5 - mind(w, cr, 7)].map((u) => at(c.x + u * 760));
     const x = spots.sort((a, b) => space(b) - space(a))[0];
@@ -206,6 +206,11 @@ function choose(w: World, cr: Creature, c: { x: number; y: number }): Doing {
   }
   if (r > 0.24) return { kind: 'gaze', until: w.t + 2.5 + 2 * q, x: c.x, with: -1 };
   return { kind: 'rest', until: w.t + 3 + 5 * q, x: c.x, with: -1 };
+}
+
+/** px between somebody standing at x and the nearest of the others; below 0 they hide each other. */
+function roomAt(w: World, cr: Creature, others: Creature[], x: number): number {
+  return others.reduce((m, o) => Math.min(m, Math.abs(w.centroid(o).x - x) - (o.stats.w + cr.stats.w) * 0.4), 400);
 }
 
 export function planHome(w: World, cr: Creature, c: { x: number; y: number }) {
@@ -239,6 +244,24 @@ export function planHome(w: World, cr: Creature, c: { x: number; y: number }) {
   }
   let d = H.doing.get(cr.id);
   if (!d || w.t > d.until) H.doing.set(cr.id, (d = choose(w, cr, c)));
+  // somebody walked up and stands in its face: the later one of the two makes room
+  if ((d.kind === 'rest' || d.kind === 'gaze') && w.steps % 60 === cr.id % 60) {
+    const row = rowOf(H, cr.id);
+    if (row !== 'roof' && row !== 'line') {
+      const others = w.creatures.filter((o) => o.alive && o !== cr && rowOf(H, o.id) === row);
+      if (roomAt(w, cr, others.filter((o) => o.id < cr.id), c.x) < 0) {
+        const lo = HOME.pad + cr.stats.w / 2 + 10,
+          hi = w.x1 - cr.stats.w / 2 - 10;
+        let x = c.x,
+          bs = -Infinity;
+        for (let q = lo; q <= hi; q += 30) {
+          const s = Math.min(30, roomAt(w, cr, others, q)) - Math.abs(q - c.x) * 0.12;
+          if (s > bs) (bs = s), (x = q);
+        }
+        if (Math.abs(x - c.x) > 20) H.doing.set(cr.id, (d = { kind: 'stroll', until: w.t + 7, x, with: -1 }));
+      }
+    }
+  }
   let tx = d.x;
   cr.push += ((d.kind === 'chase' || d.kind === 'flee' ? 1.25 : HOME.stroll) - cr.push) * 0.1;
   if (d.kind === 'chase' || d.kind === 'flee') {

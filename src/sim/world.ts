@@ -282,6 +282,9 @@ export class World {
       if (!cr) continue;
       cr.team = team;
       cr.color = color;
+      const mine = new Set(g);
+      const inside = new Set(built.parts.filter((p) => mine.has(p.ids[0])).flatMap((p) => p.markStrokes));
+      if (inside.size) cr.page = usable.filter((_, i) => inside.has(i) || g.some((k) => this.P.stroke[k] === i)).map((s) => s.map((p) => ({ x: p.x, y: p.y })));
       cr.turned = turned.size > 0 && g.some((i) => turned.has(this.P.stroke[i]));
       // Daily "Heavy Ink": every new part, grafts too, so one body never mixes masses;
       // m and im move together or the reaction impulses stop conserving momentum
@@ -412,6 +415,7 @@ export class World {
     host.springs = host.springs.concat(part.springs);
     host.skins = host.skins.concat(part.skins);
     host.strokes = host.strokes.concat(part.strokes);
+    host.page = host.page.concat(part.page);
     // drawn parts ride along; a host that had no face takes the new one
     const roomBase = host.rooms.length;
     host.rooms = host.rooms.concat(part.rooms);
@@ -505,6 +509,7 @@ export class World {
         return false;
       }),
       strokes: myStrokes.map((s) => s.map((p) => ({ x: p.x, y: p.y }))),
+      page: myStrokes.map((s) => s.map((p) => ({ x: p.x, y: p.y }))),
       leapUntil: -9,
       leapVx: 0,
       bounceAt: 0,

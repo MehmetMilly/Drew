@@ -62,7 +62,9 @@ export function drawInstrument(g: Ctx, part: Part, h: Held) {
   if (floor) {
     // stands on the ground, just in front of its player
     g.translate(h.hx, h.foot + 2);
-    g.scale(h.dir * s, s);
+    // small enough to see who is playing
+    const q = s * (part === 'bells' ? 0.72 : 0.9);
+    g.scale(h.dir * q, q);
   } else {
     // held up to the mouth
     g.translate(h.hx + h.dir * h.r * 0.12, h.hy + h.r * 0.52);

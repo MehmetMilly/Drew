@@ -68,6 +68,12 @@ mono, high-passed, levelled, joined; loops folded over themselves with a 0.5 s c
 | `fx1` (sticks) | “A bundle of wooden pencils snapping open and clattering on a table, short” |
 | `fx1` (cork) | “Cork popping out of a bottle, single pop, close, dry” / “Two separate cork pops from a small glass bottle, silence between, close, dry” |
 | `fx1` (plane) | “A tiny toy propeller plane buzzing past, cartoon, cute” |
+| `fx2` (meow) | “One single short curious questioning meow from a big friendly cat, close, dry, cartoon, no music” / “Cute cat chirping "mrrp?" once, close and dry” |
+| `fx2` (purr) | “Huge pleased cat purring, close, warm, low” |
+| `fx2` (sneeze) | “Cute round fat little cartoon creature building up to a sneeze, ah... aah... AAH-CHOO, huge and comic with a puff of air” |
+| `fx2` (herd) | “Tiny cartoon creatures running past in a panic, very fast pattering feet and squeaky little screams, comic, no music” |
+| `fx2` (swat) | “Cartoon: huge soft paw slap whack then something flies away spinning into the distance with a falling whistle and ends in a tiny ting” |
+| `fx2` (shimmer) | “Dreamy weightless shimmer, soft glassy swell floating upwards, gentle and magical, low gravity, no melody” |
 | `wild` (bird) | “Small songbird chirping, a few short cheerful chirps with long pauses, close, clean, no background noise” |
 | `wild` (gull) | “One seagull call far away, clean, no background noise” |
 | `wild` (owl) | “Owl hooting twice, clean recording, no background noise” |

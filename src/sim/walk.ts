@@ -151,6 +151,9 @@ export interface WalkRun {
   bigNext: number;
   /** the Eraser is out of the picture until then */
   awayUntil: number;
+  /** he rode somebody a step ago; the Eraser is being kind until then */
+  rode: boolean;
+  mercyUntil: number;
   savedAt: number; // second wind: untouchable until shortly after this
   seen: number;
   log: { t: number; type: string; m: number; cr?: number; text?: string }[];
@@ -192,6 +195,8 @@ export function blankRun(def: WalkDef): WalkRun {
     bigs: 0,
     bigNext: WALK.bigFirst + ((def.seed >>> 3) % 50),
     awayUntil: -9,
+    rode: false,
+    mercyUntil: -99,
     savedAt: -99,
     seen: 0,
     log: [],
@@ -1093,8 +1098,9 @@ function stepEraser(w: World, R: WalkRun, g: Guy, m: number) {
   const u = Math.min(1, m / WALK.eraserFull);
   E.v += (WALK.eraserV0 + (WALK.eraserV1 - WALK.eraserV0) * u - E.v) * 0.02;
   if (R.overAt >= 0) E.v *= 0.97;
-  E.x += E.v * WORLD.dt;
-  if (w.t > R.awayUntil) E.x = Math.max(E.x, R.far - (m < WALK.eraserKind ? WALK.eraserLag : WALK.eraserNear));
+  const kind = w.t < R.mercyUntil && g.ride < 0;
+  E.x += E.v * (kind ? WALK.mercyV : 1) * WORLD.dt;
+  if (w.t > R.awayUntil && !kind) E.x = Math.max(E.x, R.far - (m < WALK.eraserKind ? WALK.eraserLag : WALK.eraserNear));
   // it rubs out what it reaches, from the back
   const P = w.P,
     C = w.C;
@@ -1362,6 +1368,24 @@ function stepPickups(w: World, R: WalkRun, g: Guy) {
 function boardWalk(w: World, g: Guy) {
   const P = w.P,
     R = w.walk!;
+  if (R.rode && g.ride < 0) {
+    // a ride that comes apart under him snaps like a rubber band: he drops off it, he is not shot
+    // backwards into the Eraser. And it lets him find his feet, now and then
+    if (w.t > g.hopUntil) {
+      const h = WORLD.dt / WORLD.substeps;
+      for (const i of g.ids) {
+        const vx = (P.x[i] - P.px[i]) / h,
+          vy = (P.y[i] - P.py[i]) / h;
+        P.px[i] = P.x[i] - Math.max(-WALK.tossedBack, Math.min(WALK.tossed, vx)) * h;
+        P.py[i] = P.y[i] - Math.max(-WALK.tossed * 1.6, Math.min(WALK.tossed * 2, vy)) * h;
+      }
+    }
+    if (w.t > R.mercyUntil + WALK.mercyEvery) {
+      R.mercyUntil = w.t + WALK.mercy;
+      R.eraser.x = Math.min(R.eraser.x, guyCentre(w, g).x - WALK.mercyGap);
+    }
+  }
+  R.rode = g.ride >= 0;
   if (g.ride >= 0) {
     R.carrier = g.ride;
     g.walkTo = null;

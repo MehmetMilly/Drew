@@ -590,12 +590,12 @@ export class WalkGame {
       this.taken.add(cr.firstName);
       fx.ring(o.x, o.y, Math.max(80, cr.stats.size * 0.8), c.fill, 0.5);
       fx.burst(o.x, o.y, first ? 44 : 22, [c.fill, c.deep, c.fill], { speed: 620, r: 8, life: 0.9, spread: cr.stats.size * 0.3, up: 200, back: true });
-      const seen = this.hooks.guess(cr.strokes);
+      const seen = this.hooks.guess(cr.page);
       const hit = this.wish ? seen.slice(0, META.wishTop).find((q) => q.label === this.wish && q.p >= META.wishP) : undefined;
       const top = hit ?? seen[0];
       const label = top && (hit || top.p > META.sure) ? top.label : null;
-      const box = bounds(cr.strokes);
-      this.remember(cr, { name: cr.firstName, strokes: homeStrokes(cr.strokes), color, label, p: top?.p ?? 0, temper: cr.temper, scars: [], id: cr.id, at: metres(w), went: 0, home: null, somebody: cr.rooms.length > 0 || cr.strokes.length > 1 || cr.lumps.length > 0 }, box.cx, box.y1);
+      const box = bounds(cr.page);
+      this.remember(cr, { name: cr.firstName, strokes: homeStrokes(cr.page), color, label, p: top?.p ?? 0, temper: cr.temper, scars: [], id: cr.id, at: metres(w), went: 0, home: null, somebody: cr.rooms.length > 0 || cr.strokes.length > 1 || cr.lumps.length > 0 }, box.cx, box.y1);
       this.painter.plates.push({ cr: cr.id, title: cr.firstName, sub: hit ? `${aThing(hit.label)}! just what he wanted` : verdict(label, top?.p ?? 0, Math.random()), t0: this.now + 0.16, life: first ? 2.1 : 1.6, tilt: (Math.random() - 0.5) * 0.14 });
       if (this.painter.plates.length > 1) this.painter.plates.shift();
       if (first) this.birthCam = { cr: cr.id, t0: this.now, life: 1.25, zoom: 0.62 };
@@ -691,7 +691,7 @@ export class WalkGame {
     const w = this.world,
       G = this.painter.guy;
     const hold = prio > 1 ? wait : Math.max(wait, this.cards);
-    if (prio > 1) this.painter.plates = this.painter.plates.filter((p) => this.now - p.t0 < p.life * 0.4);
+    if (prio > 1) this.painter.plates = []; // never one on top of the other
     const said = this.painter.fx.say('guy', text, () => (w.guy?.alive ? { x: G.head.x, y: this.crest(G.head.x, G.head.y) - 44, mx: G.head.x, my: G.head.y - 14 } : null), { wait: hold, size: WALKVIEW.talk, prio });
     if (said) G.say(0.5 + text.length * 0.04 + hold);
   }
@@ -750,7 +750,7 @@ export class WalkGame {
           break;
         case 'stub':
           this.stub = { x: this.painter.guy.head.x, y: this.painter.guy.head.y, t0: this.now + 0.5 };
-          this.guySays(S.line('stub'), 0.1, 2);
+          this.guySays(S.line('stub'), 0.1);
           break;
         case 'aboard':
           if (cr) this.creatureSays(cr, S.line('aboard'), 0.25);
@@ -841,7 +841,7 @@ export class WalkGame {
           break;
         case 'plane':
           this.painter.planes.push({ x: x + 260, y, vx: -520 });
-          if (this.shout(1)) this.guySays(S.line('bomb'), 0.4, 2);
+          if (this.shout(1)) this.guySays(S.line('bomb'), 0.8, 2);
           break;
         case 'rumble':
           if (this.shout(1)) this.guySays(S.line('ball'), 0.1, 2);
@@ -945,6 +945,8 @@ export class WalkGame {
       if (h) (x = Math.max(h.x0 + 30, Math.min(h.x1 - 30, x))), (fy = Math.min(h.y0, h.y1) - 16);
     } else if (isFinite(floor) && (cause !== 'rubbed out' || floor - fy < 60)) fy = floor - 2;
     this.ghost = { x, y: fy, t0: this.now, cause };
+    // everybody saw that
+    for (const cr of w.creatures) (cr.face.happy = 0), (cr.face.surprise = 1);
     this.hooks.gone(cause, leavesAt(cause));
     this.act = null;
     this.gags = [];
@@ -1201,7 +1203,7 @@ export class WalkGame {
     else this.wishing(g, now);
     if (this.stub) this.flyingStub(g, now);
     const h = R.stuck;
-    if (h && !this.ghost && !this.live && !this.wet.length && (this.stuckShownFor > (this.taught.has(h.kind) ? 5 : 0.9))) this.hint(g, h, now);
+    if (h && !this.ghost && !this.live && !this.wet.length && (this.stuckShownFor > (this.taught.has(h.kind) ? 5 : 0.45))) this.hint(g, h, now);
     if (!this.live && this.taughtBy(h)) this.onTaught?.(h!.kind), this.taught.add(h!.kind);
   }
 

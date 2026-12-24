@@ -97,3 +97,36 @@ describe('Home', () => {
     expect(['line', 'hill']).toContain(settle(w, cr, false));
   });
 });
+
+describe('what is kept of a drawing', () => {
+  it('keeps the eyes and the mouth the player drew, so the face is the same at Home', () => {
+    const w = new World({ floor: false });
+    const cr = w.addStrokes([ring(300, 500, 90), ring(270, 480, 9), ring(330, 480, 9), line(275, 530, 325, 530)])[0];
+    expect(cr.strokes).toHaveLength(1);
+    expect(cr.page).toHaveLength(4);
+    const again = new World({ floor: false }).addStrokes(cr.page.map((s) => s.map((p, k) => ({ ...p, t: k * 0.01 }))), 0, 0, true)[0];
+    expect(again.drawn?.eyes).toHaveLength(2);
+    expect(again.drawn?.mouth).toBeTruthy();
+  });
+});
+
+describe('coming off a ride', () => {
+  it('never throws him back into the Eraser', () => {
+    const w = new World({ floor: false, wide: 3200, seed: 4 });
+    startWalk(w, { seed: 4, friends: [] });
+    w.addStrokes(dog(60), 0, 2);
+    for (let k = 0; k < 120 * 6 && w.guy!.ride < 0; k++) w.step();
+    for (let k = 0; k < 240; k++) w.step();
+    const g = w.guy!;
+    expect(g.ride).toBeGreaterThanOrEqual(0);
+    const x = w.P.x[g.hip];
+    // his ride snaps: off he goes, backwards, at a silly speed
+    g.ride = g.perch = -1;
+    w.creatures.forEach((c) => (c.alive = false));
+    for (const i of g.ids) w.P.px[i] = w.P.x[i] + 3000 * (WORLD.dt / WORLD.substeps);
+    let back = 0;
+    for (let k = 0; k < 120 && g.alive; k++) w.step(), (back = Math.max(back, x - w.P.x[g.hip]));
+    expect(g.alive).toBe(true);
+    expect(back).toBeLessThan(70);
+  });
+});

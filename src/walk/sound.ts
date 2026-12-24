@@ -239,7 +239,7 @@ export const sound = {
       case 'unlock':
         shot('cork', { bus: u, db: 0 });
         sparkle(0.1, 9, 0.42, undefined, 'glock', 0.05);
-        shot('cheer', { bus: u, db: -5, delay: 0.42 });
+        shot('cheer', { bus: u, db: -11, delay: 0.42 });
         break;
       case 'best':
         fanfare(t + nextStep(), 1);
@@ -405,13 +405,19 @@ export const sound = {
       case 'big':
         if (e.text === 'cat') shot('meow', { bus: b.world, db: 0, delay: 0.25 });
         else if (e.text === 'moon') shot('shimmer', { bus: b.world, db: 0, delay: 0.3 });
-        else if (e.text === 'sneeze') shot('sneeze', { bus: b.world, db: 0, delay: 0.1, jitter: 0 });
-        else if (e.text === 'stampede') shot('herd', { bus: b.world, db: 0, delay: 0.35 }), shot('herd', { bus: b.world, db: 1, delay: 4.5, rate: 1.16 });
+        else if (e.text === 'sneeze') shot('sneeze', { bus: b.world, db: -7, delay: 0.1, jitter: 0 });
+        else if (e.text === 'stampede') {
+          // small feet, low enough to be feet, with a floor under them; and back again, in more of a hurry
+          for (const [d, rate] of [[0.35, 0.68], [4.5, 0.8]] as const) {
+            shot('herd', { bus: b.world, db: 1, delay: d, rate });
+            for (let k = 0; k < 14; k++) hit(k % 3 ? 'tomL' : 'tomH', now() + d + 0.1 + k * (0.13 / rate) * 0.7 + rnd(0, 0.03), 0.34 * Math.sin((Math.PI * (k + 1)) / 15), b.world);
+          }
+        }
         else for (let k = 0; k < 6; k++) note('glock', scaleNote(9 - k, 72), now() + 0.2 + 0.16 * k, 0.4, 0.3, b.ui, 0.5);
         break;
       case 'swat':
         duck(6, 0.4);
-        shot('swat', { bus: b.world, db: 1, jitter: 0 });
+        shot('swat', { bus: b.world, db: -3, jitter: 0 });
         shot('purr', { bus: b.world, db: 0, delay: 1.1 });
         guySays('yay', gx, 1.2);
         break;
@@ -439,7 +445,7 @@ export const sound = {
         }
         break;
       case 'plane':
-        world1('plane', undefined, 0);
+        world1('plane', undefined, -2, 0.7);
         guySays('eek', gx, 0.55);
         break;
       case 'rumble':
@@ -500,7 +506,7 @@ export const sound = {
       case 'rescue':
         world1('sticks', x, 3, 1, () => S.snap(x, 1));
         sparkle(0.12, 8, 0.4);
-        shot('cheer', { bus: b.world, x, db: 0, delay: 0.22 });
+        shot('cheer', { bus: b.world, x, db: -5, delay: 0.22 });
         feel('happy', 0.35);
         guySays('yay', gx, 0.7);
         break;
@@ -627,7 +633,7 @@ export const sound = {
     if (awake && i.scene === 'walk' && !paused && w?.guy?.alive) {
       rubHit *= 0.94;
       const d = Math.max(0, Math.min(1, i.danger));
-      want01.rub = Math.min(1.1, 0.06 + 0.9 * d * d + 0.35 * rubHit);
+      want01.rub = Math.min(0.8, 0.05 + 0.66 * d * d + 0.3 * rubHit);
       rubRate = 0.82 + 0.4 * d;
     }
     if (w && walking && !paused) walkFrame(w);

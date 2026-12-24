@@ -48,6 +48,9 @@ Master (limiter)
 | Rescue | sticks clatter, a run, a crowd of tiny doodles cheering | Rec + score |
 | Ink bottle / crayon | cork and slosh / two notes that climb with each pickup in a row | Rec |
 | Wind, ponds | gust and water loops by distance | Rec |
+| Big surprises | a meow, a purr and a slap; a held breath and a sneeze; small feet in a hurry; a shimmer for the moon | Rec |
+| Roadside | a bell, a raspberry, a small sneeze, two chirps, a boing, always with the coin | Rec + synth |
+| QUICK! (dares) | the band holds its breath, a pop for what was drawn, a thud for the rock | synth |
 | Losing | the band falls down the stairs, wah wah waaah, a balloon gives up, then two bright notes that ask "again?". A record swaps those for a fanfare and a cheer | Rec + score |
 | UI | crayon tap, lower tap, page flip, cork and cheer (unlock), sticker slap, two low frowning notes (nope), a ukulele note in key (pluck) | Rec |
 
@@ -96,7 +99,8 @@ Each creature gets a small formant voice:
 
 **The Band** (`src/walk/bandsound.ts`): the doodles are the instruments. Four songs: Parade of the Short (G, 126), Moon Soup (a waltz in F, 126), The Sandwich Job (A minor, 116, swung), and the theme.
 
-- Roles are dealt again whenever somebody is tapped or the middle section begins: tune, a line under it, answers in the gaps, long notes, bass, off-beats, strum, arpeggio, pads, twang, three kinds of drums. Two of the same part get different roles.
+- A tap gives somebody the tune for eight bars while the rest play at a third of their level. After about a minute the song ends: a chord, nearly three seconds of nothing, one wrong note (a tuba if there is one).
+- Roles are dealt again for a solo and when the middle section begins: tune, a line under it, answers in the gaps, long notes, bass, off-beats, strum, arpeggio, pads, twang, three kinds of drums. Two of the same part get different roles.
 - One doodle alone plays the tune and fills its own holes. Four or more shout "hey!" at the end of a verse. The last chorus goes up a tone every third time round.
 - Everyone is a little late and a little out of tune, always by the same amount: up to 26 ms and 8 cents.
 - `onNote` fires within a frame of the sound.

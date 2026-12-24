@@ -154,9 +154,9 @@ export function drawExit(g: Ctx, cause: string, x: number, y: number, u: number,
     }
     case 'squashed':
     case 'stamped': {
-      // as flat as he is going to get; then the wind has him
-      const peel = cl(b / 0.9);
-      g.translate(Math.sin(b * 5) * 30 * peel, -90 * ease(peel) * (b > 0 ? 1 : 0));
+      // as flat as he is going to get; the wind lifts him off the page and puts him down again
+      const peel = Math.sin(Math.PI * cl(b / 1.7));
+      g.translate(Math.sin(b * 5) * 30 * peel, -90 * peel);
       g.rotate(Math.sin(b * 5) * 0.4 * peel);
       const flat = 0.16 + 0.55 * peel;
       g.scale(1.9 - 0.7 * peel, flat);

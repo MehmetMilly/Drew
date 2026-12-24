@@ -56,6 +56,9 @@ export class HomePage {
   focus: number | null = null;
   band: { on: number; players: Player[]; beat: number; x0: number; x1: number } | null = null;
 
+  /** who has just come home: drawn in front of the others */
+  private newest = -1;
+
   constructor(
     private s: Screen,
     private hooks: HomeHooks,
@@ -84,7 +87,10 @@ export class HomePage {
     const tall = old.slice().sort((p, q) => q.h - p.h);
     const rows = [old.filter((q) => tall.indexOf(q) >= tall.length / 2), old.filter((q) => tall.indexOf(q) < tall.length / 2)];
     const need = (row: typeof old) => row.reduce((a, q) => a + q.w + HOME.spacing, 0);
-    this.width = Math.max(680, 260 + Math.max(...rows.map(need), fresh.length * 120));
+    // those who have just arrived get the first places in front, and nobody stands in them
+    const news = fresh.flatMap((id) => out.filter((q) => q.id === id)).map((d) => ({ d, ...sizeOf(d) }));
+    const door = news.reduce((a, q) => a + q.w + HOME.spacing, 0);
+    this.width = Math.max(680, 260 + Math.max(door + need(rows[0]), need(rows[1])));
     const w = (this.world = new World({ floor: false, wide: this.width + 900, seed: 5 }));
     const level = houseLevel(S.metres);
     startHome(w, { seed: 5, width: this.width, night: this.hour === 'night', roof: HOME.roof[level] });
@@ -95,13 +101,16 @@ export class HomePage {
     this.focus = null;
     this.pen = null;
     this.acc = 0;
-    fresh.forEach((id, k) => {
-      const d = out.find((q) => q.id === id);
-      if (d) this.put(d, 300 + 70 * k, -150 - 40 * k);
+    this.newest = -1;
+    let in0 = 220;
+    news.forEach(({ d, w: wide }, k) => {
+      const cr = this.put(d, in0 + (wide + HOME.spacing) / 2, -150 - 40 * k);
+      in0 += wide + HOME.spacing;
+      if (cr && this.newest < 0) this.newest = cr.id;
     });
     rows.forEach((row, back) => {
-      const spare = Math.max(0, this.width - 230 - need(row)) / Math.max(1, row.length);
-      let x = 220;
+      const spare = Math.max(0, this.width - 230 - need(row) - (back ? 0 : door)) / Math.max(1, row.length);
+      let x = back ? 220 : in0;
       for (const { d, w: wide } of row) {
         const W = wide + HOME.spacing + spare;
         const at = x + W / 2 + (r() - 0.5) * spare * 0.6;
@@ -552,7 +561,7 @@ export class HomePage {
         const pins = [...H.perch.values()].flatMap((p) => p.pins.map((n) => ({ x: P.creatures.px(n.i, 1), y: P.creatures.py(n.i, 1) - 4 })));
         drawWashing(q, H.line.x0, H.line.x1, (x) => lineY(H, x), hillY, pins, now, frame);
       },
-      star: this.solo?.id,
+      star: (this.solo?.id) ?? this.newest,
       behind: (cr) => (H.perch.get(cr.id)?.u ?? 0) > 0.5 && cr.id !== this.solo?.id,
       after: (q, cr) => {
         for (const n of H.perch.get(cr.id)?.pins ?? []) peg(q, P.creatures.px(n.i, 1), P.creatures.py(n.i, 1) - 4);

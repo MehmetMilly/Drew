@@ -208,8 +208,10 @@ export class BandSound {
       const m = snap(c.chord, 67 + 5 * (i % 3), i % 3) + c.key + oct;
       this.sound(p, p.part === 'tuba' ? snap(c.chord, 40, 0) + c.key : m, t + i * 0.02, 1.25, GAIN[p.part] * mass, c, 'long');
     });
-    const clown = on.filter((p) => p.part !== 'drums').sort((a, q) => hash(a.id + t) - hash(q.id + t))[0] ?? on[0];
-    const w = t + 2.15;
+    // the least dignified instrument there is
+    const rank = (p: Player) => (['tuba', 'boing', 'kazoo', 'hoot'].includes(p.part) ? 0 : 1);
+    const clown = on.filter((p) => p.part !== 'drums').sort((a, q) => rank(a) - rank(q) || hash(a.id + t) - hash(q.id + t))[0] ?? on[0];
+    const w = t + 2.8; // long enough to think it is over
     if (this.desk && clown) {
       if (clown.part === 'drums') hit('cow', w, GAIN.drums, this.chan(clown));
       else this.sound(clown, snap(c.chord, 66, 0) + c.key + 6 + OCT[clown.part][0], w, 0.75, GAIN[clown.part] * 1.15, c, 'fill');

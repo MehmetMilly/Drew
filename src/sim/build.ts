@@ -31,7 +31,7 @@ export interface Built {
   springs: RawSpring[];
   ink: number;
   /** one per creature read from the drawing: what rides on it */
-  parts: { ids: number[]; rooms: RoomPart[]; headRoom: number; marks: MarkPart[]; drawn: DrawnFace | null }[];
+  parts: { ids: number[]; rooms: RoomPart[]; headRoom: number; marks: MarkPart[]; drawn: DrawnFace | null; markStrokes: number[] }[];
 }
 
 /** Ink of a set of strokes (for budgets). */
@@ -428,7 +428,7 @@ function attachParts(w: World, g: Group, ids: number[], strokes: readonly (reado
           mouth: g.face.mouth ? { x: g.face.mouth.x, y: g.face.mouth.y, w: g.face.mouth.w, h: g.face.mouth.h, open: g.face.mouth.open, curve: g.face.mouth.curve } : null,
         }
       : null;
-  out.parts.push({ ids, rooms, headRoom, marks, drawn });
+  out.parts.push({ ids, rooms, headRoom, marks, drawn, markStrokes: g.marks.map((m) => m.stroke) });
 }
 
 function bindChain(sk: SkinPart, pts: Pt[], pid: number[], segC: number[], closed: boolean, P: World['P']) {

@@ -2,7 +2,7 @@
 // it: loudness (LUFS), peaks, silence, tuning and timing. Nothing here is a mock: the same
 // modules the game loads run on an OfflineAudioContext, stepped 60 times a second.
 //   npx tsx tools/audio-render.mts <out dir> [job ...]
-// jobs: place0..6 home duel over drawing | band<song>:<part,part,...>[:muted id] | walk<seed> | fx
+// jobs: place0..6 home duel over drawing | band<song>:<part,part,...>[:soloist's id, or end] | walk<seed> | fx
 import { createServer } from 'vite';
 import { chromium, type Browser } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -47,7 +47,7 @@ async function render(b: Browser, job: string): Promise<Out> {
       const SR = 44100;
       const notes: any[] = [],
         marks: any[] = [];
-      const secs = job.startsWith('band') ? (job[4] === '1' ? 48 : 64) : job.startsWith('walk') ? 60 : job === 'fx' ? 78 : 52;
+      const secs = job.startsWith('band') ? (job[4] === '1' ? 48 : 64) : job.startsWith('walk') ? 60 : job === 'fx' ? 100 : 52;
       const c = new OfflineAudioContext(2 + TAPS.length, SR * secs, SR);
       mixer.initOffline(c);
       const B = mixer.buses();
@@ -60,7 +60,7 @@ async function render(b: Browser, job: string): Promise<Out> {
         tap[k].connect(mono).connect(merge, 0, 2 + i);
       });
       merge.connect(c.destination);
-      const wanted = await kit.want('fx0', 'fx1', 'wild', 'pizz', 'uke', 'bass', 'glock', 'whistle', 'hoot', 'clar', 'harmo', 'tuba', 'marim', 'vibes', 'kalim', 'bsn', 'drums', 'rub', 'roll', 'sea', 'crickets', 'lava', 'gust');
+      const wanted = await kit.want('fx0', 'fx1', 'fx2', 'wild', 'pizz', 'uke', 'bass', 'glock', 'whistle', 'hoot', 'clar', 'harmo', 'tuba', 'marim', 'vibes', 'kalim', 'bsn', 'drums', 'rub', 'roll', 'sea', 'crickets', 'lava', 'gust');
       if (wanted.includes(false)) throw new Error('a sprite did not load');
       const pen = await at('/src/audio/pencil.ts');
       pen.unlockAudio();
@@ -78,7 +78,8 @@ async function render(b: Browser, job: string): Promise<Out> {
           (id: number, s: number, m: number) => notes.push({ t: c.currentTime, id, s, m }),
           +head.slice(4),
         );
-        if (mute) setTimeout(() => band.solo(+mute), 4000);
+        if (mute === 'end') band.last = 4; // four bars, and then how a song ends
+        else if (mute) setTimeout(() => band.solo(+mute), 4000);
         S.scene(null, 'band');
         tick = (t, n) => {
           if (n === 1) band.start();
@@ -98,7 +99,7 @@ async function render(b: Browser, job: string): Promise<Out> {
           ...['tap', 'back', 'page', 'stick', 'nope', 'pluck', 'coin', 'coin', 'metres', 'unlock'].map((k) => ['ui ' + k, () => S.ui(k)] as [string, () => void]),
           ['birth', () => (S.dry(), S.event({ t: 0, type: 'born', cr: cat.id }, w))],
           ...['happy', 'happy', 'happy', 'ow', 'ow', 'ow', 'effort', 'effort', 'effort', 'wah', 'wah', 'boast', 'boast', 'boast', 'sleepy', 'sleepy'].map((m) => ['voice ' + m, () => S.voice(cat, m)] as [string, () => void]),
-          ...(['graft', 'piece', 'tear', 'leap', 'board', 'bail', 'bridge', 'letgo', 'stuck', 'plane', 'rumble', 'snipsCome', 'snip', 'jam', 'boom', 'smash', 'shatter', 'throw', 'stamp', 'rub', 'rescue', 'pickup:ink', 'pickup:crayon', 'eraserWakes', 'squish', 'left', 'fell', 'guyDied:fell', 'guyDied:drowned', 'secondWind'] as string[]).map((k) => {
+          ...(['graft', 'piece', 'tear', 'leap', 'board', 'bail', 'bridge', 'letgo', 'stuck', 'plane', 'rumble', 'snipsCome', 'snip', 'jam', 'boom', 'smash', 'shatter', 'throw', 'stamp', 'rub', 'rescue', 'pickup:ink', 'pickup:crayon', 'eraserWakes', 'squish', 'left', 'fell', 'guyDied:fell', 'guyDied:drowned', 'secondWind', 'big:cat', 'swat', 'big:sneeze', 'choo', 'big:stampede', 'big:moon', 'quick', 'arm:sword', 'thud', 'bit:mole', 'bit:bell', 'bit:flower', 'bit:bird', 'bit:mushroom'] as string[]).map((k) => {
             const [type, text] = k.split(':');
             return ['event ' + k, () => S.event({ t: w.t, type, cr: cat.id, x, y: 0, v: type === 'leap' ? 200 : 3, text: text ?? 'over:1:20' }, w)] as [string, () => void];
           }),

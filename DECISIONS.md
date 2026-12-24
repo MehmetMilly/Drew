@@ -350,3 +350,24 @@ The game was rebuilt around keeping the creatures. The reasons and measurements 
 - **No subscription** until something new arrives every week.
 - **Bug found while painting the icon**: every open mouth outlined its tongue instead of its lips, since the first version. Fixed in `src/render/face.ts`.
 - **Icon**: Milo, an orange square with ears, carrying Little Guy. A face beats a logo at 48 px.
+
+## 2026-12-24 (after the first outside critique)
+
+- **A whole drawing on top of another is its own creature** (was: grafted). Players drew a second animal and got a lump.
+- **Big surprises from the second walk on**, one at a time in a fixed turn, so the third and the tenth walk still show something new. They are in the simulation, so walks stay the same for the same seed.
+- **Tricks for what a drawing depicts** give a joke or a little crayon, never strength: a guess still never changes the physics.
+- **A scribble in the middle of a dare.** Watching for ten seconds with nothing to do was the dullest part. First tuned by eye, it changed nothing (53 to 57% won, against 57% without); now 70 to 78%.
+- **Gear freezes the fight** almost completely (time at 0.008): at 0.03 bonks still landed while the player was drawing.
+- **Home has rows** (`Land.own`: some creatures stand on a surface of their own). Fourteen friends on one line could not be told apart.
+- **A tap in the band is a solo**, not a mute. Nobody wants to silence a friend.
+- **Songs end.** With one wrong note.
+- **The Eraser is full speed by 380 m** (was 900) and stays within 580 px after 90 m. With the new help, good robots walked for two and a half minutes; now about a hundred seconds and 400 m.
+- **Site**: drew.skyzad.com is the address in the game, clips and dares. The older vercel.app address still opens the app's links.
+
+## 2026-12-24 (after the second critique, and the first time somebody listened)
+
+- **Everything drawn is kept** (`Creature.page`). Lines inside a body (eyes, mouth, stripes) have no physics, so they were missing from what moves in, from cards and from the guess: one drawing in five came home with its face somewhere else. Friends saved before this have lost theirs for good.
+- **He is never shot backwards off a ride** (`tossed`, `tossedBack`), and the Eraser creeps for two seconds after he loses one, at most once every seven (`mercy`). 8 of 45 robot walks ended in the Eraser within three seconds of coming off a ride that snapped; now none.
+- **Name cards and speech never overlap**: news takes the card away, small talk waits for it.
+- **At Home the newest stand by the door**, in front, and whoever is stood on makes room.
+- **Sound**, after a listener and then a meter: the sneeze, the slap and both cheers down 4 to 7 dB, the stampede lower with a floor under it, the paper plane less hissy, the Eraser's scrubbing further back. The band's silence is 2.8 s and the wrong note goes to the least dignified instrument.

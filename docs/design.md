@@ -130,11 +130,12 @@ Eyes turn a line into a character, so they get the most care of any visual in th
 
 ## 11. How a walk ends
 
-- Hit-stop, then the card: the distance, what did it ("rubbed out"), NEW BEST if it was, the cast standing on a line, any crayon ends found, any strangers who came along.
+- Hit-stop, then a gag of its own for every cause (`src/walk/exit.ts`), then the card: a taped photo that plays the last seconds on a loop, the distance, what did it, **how near the next thing was** ("6 m from The Seaside"), the cast, crayon ends, strangers who came along.
+- **Show** makes a comic strip of the walk: the drawing, the best disaster, the ending (`src/walk/album.ts`, `SHOTS`). It and the film can be sent.
 - **Who comes home**: those with a body worth keeping, the wished-for first, three at most by themselves. Tapping others adds or drops them.
 - **Second wind**: once per walk, for an advert the player asks for or free with the Art Box (§17). He gets up again where he fell.
 - **Again** is instant.
-- **Clips**: every walk and dare is filmed while it is played. The last seconds, plus the first birth, are cut into an upright video of 9 to 13 seconds with sound and a name card, ready on the card (`src/walk/clip.ts`, `CLIP`). Nothing is uploaded; sharing is the phone's own share sheet.
+- **Clips**: every walk, dare and song is filmed while it is played. The drawing of the first line (sped up), the birth, any big surprise and the last seconds are cut into an upright video with sound and a name card, ready on the card (`src/walk/clip.ts`, `CLIP`). Nothing is uploaded; sharing is the phone's own share sheet.
 
 ## 12. What there is to do
 
@@ -144,6 +145,13 @@ One endless page. The simulation lays the ground ahead (`src/sim/walk.ts`) from 
 
 - **Problems**, each asking for a different drawing: a hole, a cliff, a drop, spikes, a pond, bombs, a boulder, scissors, wind, smudgers, a rubber stamp. Later ones are unlocked by distance (`BEATS`).
 - **Cages** hold a stranger's doodle. Freed, it comes along, and moves in at Home. The strangers are real drawings (CREDITS.md).
+- **A whole somebody is somebody**: a second drawing that could stand by itself is born as itself even if it touches another; a leg or an arm is still a graft. Small ones ride on big ones, slow ones are helped to keep up.
+- **Losing a ride is not losing**: he drops off it gently and the Eraser gives him two seconds, now and then (`mercy`).
+- **Drawing in time pays**: a problem solved without stopping gives a cheer, crayon and speed, more for several in a row. A jump taken at the last moment costs a bite.
+- **It knows what you drew**: when the guess is good, the drawing plays a small trick once (`src/walk/knows.ts`, about a hundred): a present or a joke, never strength. The Field Guide counts those seen.
+- **Big surprises** (`src/sim/big.ts`, `BIG_LIFE`): from the second walk on, about one a walk, in turn: a cat's paw bats the Eraser away, the moon comes down and everything floats, a sneeze throws everybody ahead, a stampede runs past and back, it rains ink.
+- **Somebody to poke** (`src/walk/bits.ts`, `BITS`): every few seconds a small resident of the roadside. The mole marks your drawing out of ten; the bell says not to. The first poke of each is worth a drop of crayon.
+- **Crayons on balloons** hang where only somebody tall can reach.
 - **The Eraser** wakes up after a few metres and rubs out the page behind. It is slow, it never stops, and it never falls far behind.
 - **Seven painted places**, 100 m each, starting somewhere different each time.
 - **Fair**: `tools/walkbot.ts` plays walks with hundreds of strangers' doodles; every kind of body must get somewhere (`tools/walkkinds.ts`).
@@ -154,12 +162,17 @@ Two doodles on a scrap of paper until one falls off (`src/sim/duel.ts`, `DUEL`).
 
 - A dare is a link that holds the whole drawing. It is never sent to us: it travels in the part of the address browsers keep to themselves. Whoever opens it draws a challenger and watches.
 - Heavier wins a little more often, never always. Knocks get harder with time and the ends of the paper crumble, so every fight is over in about ten seconds.
-- Win, and the loser's drawing moves in with you. "Dare them back" is the biggest button.
+- **QUICK!** Once, two seconds in, time stops and the player has a moment to scribble something for their fighter: a stick is a sword (longer reach, harder knocks), a ring is a hat (soaks up knocks), a knot is a rock (thrown). Any of them wins about seven dares in ten against bare hands' five and a half (`npx tsx tools/duelbot.ts 60 all`).
+- Win, and the loser's drawing moves in with you. "Dare them back" is the biggest button; after losing to a stranger it is "send revenge".
 - Anything can be written into a link, so reading one trusts nothing (`readDare`).
 
 ### The band
 
-Everyone at Home plays (`src/walk/bandsound.ts`): springs go boing, heavies are tubas, loops hoot, many legs drum, worms are kazoos. More friends, bigger song.
+Everyone at Home plays (`src/walk/bandsound.ts`): springs go boing, heavies are tubas, loops hoot, many legs drum, worms are kazoos. More friends, bigger song. Each holds something from the kitchen (`instruments.ts`).
+
+- **Tap somebody** and the lights go down: eight bars are theirs.
+- A song ends after about a minute: a chord, a silence, one wrong note, an apology, a bow. Then the next one.
+- **Film** cuts the last nine seconds into a clip.
 
 ## 13. Crayons and other things to collect
 
@@ -175,7 +188,9 @@ There is no tutorial. The first walk is laid out by hand: flat ground, one hole,
 
 ## 15. Home, settings and accessibility
 
-- **Home** is the title screen: his house, and the doodles who live with him, napping, squabbling, riding on each other and waving. It follows the clock: day, dusk, night.
+- **Home** is the title screen: his house, and the doodles who live with him, napping, squabbling and waving. It follows the clock: day, dusk, night.
+- **Everybody has a place**: the small ones in front, the tall ones on the hill behind, one on the roof, one pegged to the washing line. Pick somebody up and put them where you like; let go over the line and they are pegged to it.
+- **One conversation at a time** (`CHATS`). The camera leans in on it unless a finger is on the page.
 - **Tap a doodle**: its name (yours to change), what it is, how far it has walked. Take it for a walk, dare somebody with it, patch it up, or let it go.
 - **Plasters** stay where it was hurt.
 - **The letterbox** has one letter a day from somebody at Home, with a small present and the day's wish. There is no streak to lose.

@@ -22,7 +22,10 @@ Every line (world, creatures, UI doodles) re-jitters at **8 fps** using 3 cyclin
 
 - **Creatures** are the player's drawing, moved by the simulation, plus a face (`design.md` §9). Never redraw or tidy the line; the wobble is the personality.
 - **Little Guy**: felt-tip stick figure, big round head, white eyes, a yellow scarf that flies behind him. Always readable against the sky because of his white edge.
-- **Faces read at phone size.** The camera goes as close as it can while still showing what comes next.
+- **Faces read at phone size.** The camera goes as close as it can while still showing what comes next: close on flat ground, further back when a problem is coming (`WALKVIEW`).
+- **Dangers leave marks**: soot, a haircut, NOPE stamped on the forehead, plasters, for the rest of the walk (`CreaturePainter.mark`).
+- **Speech** is one line at a time, above the tallest head, with a small tail, never over a face. A name card goes first, then speech, then the name of the place (`Fx.say`).
+- **The Eraser gets close-ups**: it peers round the edge early on, and fills the screen when it wins.
 - **Telegraphs**: every danger gives a sign before it acts: a shadow under the stamp, a fuse, the snip of scissors.
 
 ## 5. Motion principles
