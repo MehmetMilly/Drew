@@ -3,10 +3,20 @@
 ## Data
 
 - **Quick, Draw! dataset** by Google Creative Lab, licensed CC BY 4.0
-  (https://github.com/googlecreativelab/quickdraw-dataset). A seeded subset of 1,000 single-stroke
-  drawings (line, circle, triangle, square, zigzag), rescaled and rounded, is used as a classifier
-  regression corpus in `tests/fixtures/quickdraw/strokes.json`. It is test data only and does not
-  ship in the game.
+  (https://github.com/googlecreativelab/quickdraw-dataset). **Ships in the game**, credited on its
+  credits page:
+  - the strangers' doodles found in cages (`src/walk/strangers.ts`): a small selection, simplified,
+    rescaled and coloured in;
+  - the model that guesses what was drawn (`src/guess/`, made by `tools/guess/`), trained on it.
+
+  Also used in tests only: `tests/fixtures/doodles.json` and 1,000 single strokes in
+  `tests/fixtures/quickdraw/strokes.json`.
+
+## Code that ships with the game
+
+- **mp4-muxer** (Vanilagy, MIT): puts the filmed clips into an .mp4.
+- **Capacitor** and its app, filesystem, haptics and share plugins (Ionic, MIT); **@capacitor-community/admob** (MIT);
+  **@capgo/native-purchases** (Capgo, MPL 2.0, unmodified, source on npm and GitHub). Android app only.
 
 ## Audio
 

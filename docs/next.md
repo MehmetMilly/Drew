@@ -1,6 +1,6 @@
-# Drew: the next version (proposal, 2026-12-24)
+# Drew: why it became this (proposal of 2026-12-24, approved the same day)
 
-Nothing here is built yet. Picture: [next.png](next.png). The last three screens are a mock-up, drawn from real strangers' doodles; the first is the game today.
+Built, except where a line says otherwise. The rules as built are in `design.md`; this file keeps the reasons and the measurements. Picture made before building: [next.png](next.png). The last three screens are a mock-up, drawn from real strangers' doodles; the first is the game today.
 
 ## The bet
 
@@ -60,11 +60,11 @@ Little Guy has to get home, and home is very far away. One endless page scrolls 
 - **When it loses a leg, you draw a new one,** in whatever crayon you have, stuck on with tape. The old leg grows eyes and runs after you shouting "wait!".
 - By 400 metres your cat is mostly spare parts.
 - Runs last one to three minutes, end in disaster, and restart in under a second.
-- Everyone gets the same walk each day, so distances compare.
+- (Not built: the same walk for everyone each day.)
 
 It reuses what already works (hazards, snapping, growing limbs, slow time) and never runs out. Stretches are generated, then played by thousands of real doodles before they ship.
 
-The 26 levels stay as short postcards along the way, reordered by measured difficulty, with the unfair ones rebuilt or cut.
+(Changed: the 26 levels do not ship. They would have been a second game inside the first.)
 
 ## 3. Home (why you open it tomorrow)
 
@@ -94,7 +94,7 @@ Being realistic: the median mobile game keeps about 22% of players after a day a
 ## 6. Technology
 
 - **Keep** the TypeScript simulation. Its repeatability is what makes links, replays and robot testing possible.
-- **New** drawing layer on the graphics chip, for watercolour, light and particles. Same art style.
+- **Changed:** no new drawing layer on the graphics chip. The canvas holds 60 frames a second with a processor slowed down four times, and looks the way it should.
 - **Android** through Capacitor, with native ads, billing, vibration, sharing and video export. iPhone later from the same code.
 - **Prove early:** sim plus new visuals at 60 fps on a cheap Android phone.
 
@@ -108,23 +108,15 @@ The 36-second tutorial, the wooden desk, permanent tip strips, three badge circl
 - "Graphite means alive": creatures now carry colour. Red stays danger, yellow stays goals.
 - "No ads or currencies": ads you ask for, and a shop with no currency.
 
-## 9. Order, and the test each step has to pass
+## 9. Order
 
-| Step | Test with real people |
-|---|---|
-| 1. Being born | Five friends, no instructions: a laugh or an "aww" within 10 seconds |
-| 2. The Long Walk | They start a third run without being asked |
-| 3. Home and the band | They draw someone just to add to the band |
-| 4. Dares and clips | A friend who gets a link sends one back |
-| 5. Android, shop, store page | Google's closed test, then a small-country launch to read retention |
-
-A step that fails its test gets redesigned before the next one starts.
+Being born, the Long Walk, Home and the band, dares and clips, then Android, shop and store page. There are no tests with people between the steps: the game is built until it is nearly finished and then shown to the owner.
 
 ## 10. Needed from Mehmet
 
 - A Google Play developer account (one-time fee) and, later, an AdMob account.
 - Google's rule for personal accounts created after 13 November 2023: at least 12 testers opted in for 14 days in a row before launch. Friends who liked it are the list; recruit about 20, since some will drop out.
-- The age decision. The game will attract children, so the plan is "everyone", with an age question and child-safe ads for young players.
+- The age decision (made): "everyone", with child-safe, non-personal adverts for everybody and therefore no age question (`design.md` §17).
 
 ## Sources
 

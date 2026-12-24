@@ -2,30 +2,17 @@
 
 ## 1. The idea in one line
 
-**A real sketchbook that's come alive.** Every pixel should look like it could have been made with paper, graphite, felt-tip, a highlighter, a non-photo-blue pencil, rubber stamps and sticky notes, and then animated by someone who loves it. When unsure, ask: *could this exist on a desk?* If yes, draw it that way.
+**Your doodle, cut out with scissors and stuck onto a painted world that takes it seriously.** The player's line is always the strongest thing on the screen: dark, wobbly, never cleaned up. Behind it everything is soft watercolour with no outlines. In front of it everything is black felt-tip and white paper.
 
 ## 2. Materials
 
-- **Paper**: a generated texture if one passes review (see §10), otherwise procedural.
-  - A warm base colour, then two layers of multi-octave value noise (fine tooth and large blotches), faint fibres, a soft vignette, and slight page darkening at the binding edge.
-  - Render the paper once to an offscreen canvas per chapter and reuse it.
-- **Chapter papers**:
-  1. Cream sketchbook `#F4F1E8`.
-  2. Graph paper: pale blue grid at 24 px with heavier lines every 5 squares.
-  3. Brown kraft `#C9A97A` with darker fibres. Graphite reads lighter on kraft, so increase stroke darkness here.
-  4. Cold-press watercolour, with soft blue washes pooling at the bottom where water lives.
-  5. Crumpled and erased paper: crease shading, grey smudges, eraser crumbs that the Big Eraser leaves behind.
-  - **Sumo**: torn margin paper with notebook rules. **Daily**: a calendar page. **Hall**: a heavier sketchbook card stock.
-- **Graphite (the player's ink)**:
-  - Tapered stroke ends.
-  - Width 5–7 px, modulated by speed (slower is wider) and by pressure when available.
-  - A grain texture: modulate alpha along the stroke with noise so the paper tooth shows through.
-  - Slightly darker where strokes overlap.
-  - **Wet ink** has a moving specular glint and a subtle sheen. Drying sweeps that gloss off along the stroke in drawing order, so drying is visible and readable as a countdown to birth.
-- **Felt-tip (the world)**: solid near-black, slightly uneven edges, flat fill for terrain masses (like the reference game's bold black shapes). Terrain shapes are filled black with a 2 px wobble on the edge.
-- **Highlighter**: translucent yellow with slightly darker overlapping strokes, sitting behind lines (multiply blend).
-- **Non-photo blue**: thin, light and sketchy. Used for ghosts, intent lines and hints. It never carries important information alone.
-- **Contact shadows**: a soft graphite smudge under every creature and Little Guy, scaled by height above ground. It grounds the figures. Cheap and essential.
+- **Creatures**: the player's line in dark ink; inside every closed area a wash of its crayon with a darker rim where the water dried, a light patch and a little paper grain; around it all a white cut-paper edge and a soft bleed of its colour. Painted by `src/render/creature.ts`. This must hold on every background, night and snow included.
+- **The painted world** (`src/walk/scenery.ts`): each place is a three-stop sky, a sun or moon in wax crayon, clouds, three rows of hills that fade with distance, and trees of its own. Low contrast, no outlines, paper grain over the lot. It never competes with a creature.
+- **The ground**: solid felt-tip black with a wobbly edge and tufts of grass. Small chalk things are buried in it (fish bones, keys, stars) for whoever looks.
+- **Props and dangers**: felt-tip outline, flat fill, white cut edge, like stickers. One red accent if it can hurt.
+- **The Eraser**: a big pink block with a blue sleeve that says "oops". Behind it is blank cream paper with a torn edge.
+- **Paper things** (cards, name tags, speech): warm white `#FFFDF6`, black ink edge.
+- **Plasters and tape** hold mended creatures together, and stay.
 
 ## 3. Line boil
 
@@ -33,10 +20,10 @@ Every line (world, creatures, UI doodles) re-jitters at **8 fps** using 3 cyclin
 
 ## 4. Characters
 
-- **Creatures** are the player's drawing, skinned to physics (see `physics.md`), plus eyes (see `design.md` section 9). Never redraw or "clean up" the player's lines; their wobble is their personality.
-- **Little Guy**: felt-tip stick figure, round filled head, dot eyes, a yellow highlighter scarf that trails in motion (a 3-segment verlet ribbon). Variants: crown (the King), party hat, referee hat in Sumo.
-- **Enemies**: felt-tip silhouettes in the reference game's style (bold, black, readable at a glance) with one red accent each (the ninja's headband, the bully's cap, the sumo's belt, the Big Eraser's red sleeve).
-- **Telegraphs**: every threat signals 0.3–0.6 s before acting. The ninja crouches. The bomb fuse sputters red sparks. The fan's blades blur up. The scissors open. Red "!" marks are felt-tip and appear only when a threat first activates.
+- **Creatures** are the player's drawing, moved by the simulation, plus a face (`design.md` §9). Never redraw or tidy the line; the wobble is the personality.
+- **Little Guy**: felt-tip stick figure, big round head, white eyes, a yellow scarf that flies behind him. Always readable against the sky because of his white edge.
+- **Faces read at phone size.** The camera goes as close as it can while still showing what comes next.
+- **Telegraphs**: every danger gives a sign before it acts: a shadow under the stamp, a fuse, the snip of scissors.
 
 ## 5. Motion principles
 
@@ -45,102 +32,53 @@ Every line (world, creatures, UI doodles) re-jitters at **8 fps** using 3 cyclin
 - **Squash and stretch** on eye shapes, lumps and Little Guy's head at impacts and landings (scale x 1.3 / y 0.75 on landing, recovering over 120 ms).
 - **Follow-through** is free from physics. Make sure tips trail, not lead.
 
-## 6. Juice (one table, tuned together)
+## 6. Juice
 
-| Event | Hit-stop | Shake (trauma, 0–1) | Other |
-|---|---|---|---|
-| Birth | none | none | blink, nameplate, music snaps back in |
-| Creature lands hard | none | 0.1 | dust puff, squash |
-| Creature strikes an enemy | 50–80 ms | 0.2 | white flash on the enemy for 1 frame, then red for 2; impact lines |
-| Bomb explodes | 120 ms | 0.45 | felt-tip scribble burst, graphite crumbs, duck the music |
-| Limb severed | 80 ms | 0.15 | snap lines; the severed piece's "!" and eyes pop 150 ms later |
-| Crusher held at the limit | none | a continuous 0.05 rumble | strain face, constraint tremble |
-| Little Guy poof | 100 ms | 0.25 | scribble cloud, ✗ eyes, sad note |
-| Win | 150 ms | 0.3 (from the stamp) | the green rubber stamp slams |
+| Event | What happens |
+|---|---|
+| Birth | the line jumps, colour floods in from the middle, eyes pop, a name card slaps on, its first noise, a short buzz |
+| Landing | dust, squash |
+| Something breaks | a short freeze, lines, a word ("BONK"), pieces |
+| A limb comes off | colour spills out where it was; the piece grows eyes and says "wait!!" |
+| Bomb | freeze, shake, "BOOM", the music ducks |
+| Little Guy's end | freeze, a scribble cloud, then quiet before the card |
+| New best | one green stamp |
 
-- **Screen shake**: use a trauma model, with offset and angle proportional to trauma², decaying at about 1.2 per second. Maximum offset 10 px, maximum angle 1.5°. It never moves the UI layer.
-- **Onomatopoeia** ("BONK", "BOING", "SNIP", "FWOOSH"): hand-lettered, sparingly, at most one on screen, 400 ms. Only for the biggest moments.
+- **Shake** never moves the interface and is off in Calm.
+- **Words in the air** are hand-lettered, one at a time, and only for the biggest moments.
+- **Rare on purpose**: if everything pops, nothing does.
 
 ## 7. Time slow while drawing
 
-On pen down:
-
-- The world eases to the level's draw speed over 150 ms using an ease-out curve.
-- The page subtly cools: saturation down 20% and a 6% darkening vignette.
-- The music low-pass sweeps down (see `audio.md`).
-- Creatures and threats keep moving, slowly, so the player feels the world waiting on their pencil.
-
-At birth everything reverses over 200 ms, with a soft whoosh.
+On pen down the world almost stops, the music sinks to a hum and the pencil becomes the loudest thing. At the birth it all comes back at once. Timings are in `design.md` §3 and `audio.md` §2.
 
 ## 8. Interface
 
-- **Technology**: DOM and CSS over the canvas. Animate only `transform` and `opacity`. Text is real text, for crispness and accessibility.
-- **Fonts**: a hand-lettered display face for titles and numbers (for example *Gochi Hand* or *Caveat Brush*), and a calmer hand-written face for small text (for example *Patrick Hand*). Self-host them so the game works offline.
-- **The kit, all made of desk objects**:
-  - sticky notes (level cards, prompts, dares)
-  - washi tape (holding cards to the page)
-  - rubber stamps (results, daily calendar)
-  - a pencil (the ink meter)
-  - paper tabs on the sketchbook edge (navigation)
-  - a doodled eraser (undo)
-- **Pressable things** scale to 0.96 on press over 120 ms with ease-out and spring back on release. A tiny pencil-tick sound plays on press.
-- **Easing**: entrances and exits use a strong ease-out, `cubic-bezier(0.23, 1, 0.32, 1)`. On-screen movement uses `cubic-bezier(0.77, 0, 0.175, 1)`. Avoid ease-in for UI. UI animations stay between 150 and 280 ms. Nothing enters from scale 0: start at 0.95 scale with opacity 0. Stagger lists at 40 ms.
-- **Frequency rule**: the more often an action happens, the less it animates. **Retry is instant, with no transition.** Pause opens in 150 ms. Moving between levels uses a page turn (about 350 ms), but restarting the same level never does.
-- **HUD in play**:
-  - Top-left: the pencil, as the ink meter.
-  - Top-centre: the handwritten level title, which shrinks into a small corner label after the Read phase.
-  - Top-right: small doodled retry and pause icons with 44 px or larger touch targets.
-  - The giant red countdown numerals sit in the sky in SAVE levels, pulsing on each of the last three seconds.
-  - Nothing else. The page is the game.
-- **Screens**:
-  - **Title**: the logo draws itself, the D wakes up, the menu is three sticky notes (Story, Sumo, Daily) plus a Sketchbook tab.
-  - **Chapter select**: sketchbook spreads, one per chapter, on that chapter's paper. Levels are thumbnails drawn as tiny greybox doodles, with badge slots as three empty stamp circles.
-  - **Level card**: a sticky note with the title, best hero's name and badges.
-  - **End card**: the stamp, nameplate, epitaph, badges, then Next, Retry, Watch and Save clip.
-  - **Hall of Heroes**: a living gallery.
-  - **Settings**: a sticky note with hand-drawn toggles (a checkbox gets a scribbled tick).
-- **The nameplate**: a white label with a red border, hand-lettered, slapped on at a slight angle with a 160 ms overshoot. It follows its creature for 1.5 s, then peels away.
-- **Phone first**: portrait 9:16 page, letterboxed on wide screens with a desk surface (a soft wood-grain tone) visible around the page. Respect safe areas. All touch targets 44 px or larger. Lock scroll and zoom in play with `touch-action: none`, and capture the pointer during strokes.
+- **Technology**: DOM and CSS over the canvas (`src/walk/walk.css`, `dom.ts`, `cards.ts`). Animate only `transform` and `opacity`. Text is real text.
+- **Fonts**: *Gochi Hand* for names, numbers and buttons; *Patrick Hand* for everything smaller. Both are self-hosted.
+- **On the walk** there are three things on the screen: the metres, pause, and the crayon. Nothing else, ever.
+- **Cards** slide up from the bottom, show who they are about, and have **one yellow button**. Everything else on them is white or plain text. The world stays visible above.
+- **Pressable things** are at least 44 px, have a thick dark underside, and go down when pressed.
+- **Easing**: strong ease-out for things that arrive, 150 to 280 ms. Nothing starts from nothing: begin at 95% size.
+- **Frequency rule**: the more often something happens, the less it animates. "Again" is instant.
+- **Between places** a crayon scribbles over the screen and rubs away on the other side.
+- **Words** are few, plain and lower-case, the way a child writes a label.
+- **Phone first**: the whole screen, upright, under the notch and the corners (safe areas). Landscape and tablets see more of the world, not bigger buttons.
 
 ## 9. The review rubric (for self-review and critic subagents)
 
-Before calling any visual milestone done, generate `npm run shots` and check each screen and frame strip against this list. Report problems as a markdown table with Before / After / Why columns.
+Before calling any visual milestone done, run `npm run shots:walk` and look at `review/scenes.png` at phone size. Report problems as a table with Before / After / Why.
 
-1. **Desk test**: does every element look like it could be made with real desk materials?
-2. **Colour jobs**: is every colour doing only its job (see `CLAUDE.md`)?
-3. **Readability**: is the threat readable within 0.5 s of the level appearing, at phone size?
-4. **Faces**: do the creature's eyes show what it's about to do before it does it?
-5. **Grounding**: does every figure have a contact shadow and weight?
-6. **Motion**: is there anticipation before intent? Do retries cut instantly?
-7. **Type and hierarchy**: is there one obvious focal point per screen? Is text legible at 360 px width?
-8. **Consistency**: do line weights match within a material? Is line boil on everything, including UI doodles?
-9. **Delight**: is there at least one small surprise per screen (a doodle in a margin, a creature peeking from a tab)?
-10. **Restraint**: is anything on screen not earning its place? Remove it.
+1. **Squint**: is the doodle the first thing you see?
+2. **Faces**: can you tell what everyone on screen feels?
+3. **Colour jobs**: is every colour doing only its job (`CLAUDE.md`)?
+4. **Danger**: is the next danger readable half a second after it appears?
+5. **Weight**: does everyone touch the ground they stand on?
+6. **One button**: is there one obvious thing to press, and does it say what it does?
+7. **Words**: could any of them go?
+8. **Clip test**: would this frame stop a thumb?
+9. **A small joke**: is there one, for people who look?
 
-## 10. Generated images (Codex CLI image generation, when available)
+## 10. Pictures outside the game
 
-**Everything that moves, boils or acts is drawn in code**:
-- creatures and their eyes
-- Little Guy
-- enemies
-- terrain and hazards
-- line-art UI doodles and icons
-- the animated logo
-
-These must share the live line style, deform with physics and boil, which raster art can't do.
-
-Generated images are for **static materials and the frame around the game**:
-- **Paper textures**: one per chapter, Sumo, Daily and Hall. Tileable 1024 px, low contrast, so graphite and felt-tip stay the strongest marks on the page.
-- **The desk surface** around the letterboxed page.
-- **Material textures** applied to UI shapes drawn in code: sticky-note paper, washi tape, rubber-stamp ink grain, the kraft of Chapter 3, the crumple map of Chapter 5.
-- **Outside the game**: app icon, splash, install screenshots and share-card art.
-
-**Rules:**
-
-- Generate at 2× the target size.
-- Tiling textures must tile seamlessly; check by rendering a 3 × 3 grid of the tile.
-- Keep the colour jobs: no hues outside paper tones and the `CLAUDE.md` palette.
-- Export to WebP or AVIF. Keep all generated images on the critical path under 1.5 MB in total, and lazy-load the rest.
-- Log each image's prompt, tool and date in `ASSETS.md`.
-- Keep the procedural version of every texture as the fallback.
-- Generated images go through the same critic review as everything else. One that fights the drawn lines loses to the procedural version.
+The icon, the store pictures and the shared-link picture are painted by the game's own painters (`src/dev/storeart.ts`, `tools/store.mts`, `tools/scenes.mts`), so they can't drift from it. No generated images are used.

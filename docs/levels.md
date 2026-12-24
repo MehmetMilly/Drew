@@ -1,5 +1,7 @@
 # Drew: levels
 
+These belong to the first version (`classic.md`) and do not ship. They are kept because `npm run verify` plays them to test the simulation. Its Sumo ladder and Daily arenas are no longer checked.
+
 ## 1. Metrics before geometry
 
 Measure what creatures can do before placing a single platform. `npm run metrics` runs the canonical bodies through a measurement course and writes `LEVEL_METRICS.md`. The canonical bodies:

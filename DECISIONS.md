@@ -334,3 +334,19 @@ Playtesters found 3-1, 3-5, 4-1, 4-3, 5-4, 2-3 and 2-5 too hard ("you just don't
 - **Ring width stays 130–590.** Narrowing it left Big Doris and the Champion beatable by heavy bodies alone.
 - **Overtime:** the ring shrinks at 45 px/s (was 30), and the renderer now redraws terrain whose bounds change. The shrink had been invisible because the outline was cached. If both sides fall at once, it is a fail.
 - **Daily:** the modifier name is on one line at 58 px, and the card, calendar and streak are re-spaced so nothing touches.
+
+## 2026-12-24: the next version (docs/next.md)
+The game was rebuilt around keeping the creatures. The reasons and measurements are in `docs/next.md`; the rules as built are in `docs/design.md`.
+
+- **The Long Walk replaces the levels as the game.** The 26 levels, Sumo, Daily, Hall, Doodle Pad and Pencil Case no longer ship. They would have been a second game inside the first, with different rules and controls. Their code stays as a testbed for the simulation (`classic.html`, `docs/classic.md`).
+- **`npm run verify`**: the Sumo ladder and Daily arenas are no longer checked (Sumo's Champion and the Daily's Bombs with Tiny Only had no winner). In their place robots play 40 walks and 160 dares, and 456 strangers' doodles are read. The browser frame-rate check now measures the walk.
+- **It guesses what was drawn**, for names, jokes and wishes. The rule "it never guesses" is replaced by "a guess never changes the physics".
+- **Creatures have colour.** "Graphite means alive" is replaced by crayon colours inside a dark line and a white edge. Red stays danger, yellow stays goals.
+- **Reading is more generous** (`src/sim/read.ts`): an outline left open on one side is closed by a straight line (legs and arches stay open), and two dots over a smile are a face without needing a circle. Real doodles left without any colour: 39 of 456 before, 28 after, most of them real stick figures and snakes.
+- **Canvas 2D stays.** The plan had a new layer on the graphics chip. The canvas holds 60 frames a second with the processor slowed four times and already looks right.
+- **Dares carry the whole drawing in the link**, after the `#`, so there is no server and nothing to moderate.
+- **Clips are recorded while playing**, not replayed afterwards, because the walk has no replay and a recording is ready the moment the card appears.
+- **Everybody is treated as a child in adverts** (no tracking, not personal, "G" only, no advertising id). The plan had an age question. This earns a little less per advert and needs no question, no consent form and no two kinds of player.
+- **No subscription** until something new arrives every week.
+- **Bug found while painting the icon**: every open mouth outlined its tongue instead of its lips, since the first version. Fixed in `src/render/face.ts`.
+- **Icon**: Milo, an orange square with ears, carrying Little Guy. A face beats a logo at 48 px.
